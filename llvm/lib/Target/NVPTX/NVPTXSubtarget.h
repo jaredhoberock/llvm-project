@@ -104,6 +104,10 @@ public:
   bool hasAtomMinMax64() const { return SmVersion >= 32; }
   bool hasAtomCas16() const { return SmVersion >= 70 && PTXVersion >= 63; }
   bool hasAtomSwap128() const { return SmVersion >= 90 && PTXVersion >= 83; }
+  bool hasLdStB128() const { return SmVersion >= 70 && PTXVersion >= 83; }
+  bool hasSysScopeLdStB128() const {
+    return hasLdStB128() && PTXVersion >= 84;
+  }
   bool hasClusters() const { return SmVersion >= 90 && PTXVersion >= 78; }
   bool hasLDG() const { return SmVersion >= 32; }
   bool hasHWROT32() const { return SmVersion >= 32; }

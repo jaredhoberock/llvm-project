@@ -1951,6 +1951,7 @@ let mayLoad=1, hasSideEffects=0 in {
   def LD_i16 : LD<B16>;
   def LD_i32 : LD<B32>;
   def LD_i64 : LD<B64>;
+  def LD_i128 : LD<B128>;
 }
 
 class ST<DAGOperand O>
@@ -1966,6 +1967,7 @@ let mayStore=1, hasSideEffects=0 in {
   def ST_i16 : ST<RI16>;
   def ST_i32 : ST<RI32>;
   def ST_i64 : ST<RI64>;
+  def ST_i128 : ST<B128>;
 }
 
 // The following is used only in and after vector elementizations.  Vector
@@ -2228,7 +2230,7 @@ let hasSideEffects = false in {
                              (ins B32:$s1, B32:$s2),
                              "mov.b64 \t$d, {{$s1, $s2}};">;
   def V2I64toI128 : NVPTXInst<(outs B128:$d),
-                              (ins B64:$s1, B64:$s2),
+                              (ins RI64:$s1, RI64:$s2),
                               "mov.b128 \t$d, {{$s1, $s2}};">;
 
   // unpack a larger int register to a set of smaller int registers
