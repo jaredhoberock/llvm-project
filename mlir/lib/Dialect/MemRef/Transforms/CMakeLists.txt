@@ -1,5 +1,8 @@
-add_mlir_dialect_library(MLIRMemRefTransforms
+set(LLVM_OPTIONAL_SOURCES
   AllocationOpInterfaceImpl.cpp
+  )
+
+add_mlir_dialect_library(MLIRMemRefTransforms
   BufferViewFlowOpInterfaceImpl.cpp
   ComposeSubView.cpp
   ElideReinterpretCast.cpp
@@ -33,6 +36,7 @@ add_mlir_dialect_library(MLIRMemRefTransforms
   MLIRFuncDialect
   MLIRInferTypeOpInterface
   MLIRLoopLikeInterface
+  MLIRMemRefAllocationOpInterfaceImpl
   MLIRMemRefDialect
   MLIRMemRefUtils
   MLIRPass
@@ -41,4 +45,16 @@ add_mlir_dialect_library(MLIRMemRefTransforms
   MLIRTransforms
   MLIRValueBoundsOpInterface
   MLIRVectorDialect
+)
+
+add_mlir_dialect_library(MLIRMemRefAllocationOpInterfaceImpl
+  AllocationOpInterfaceImpl.cpp
+
+  ADDITIONAL_HEADER_DIRS
+  ${MLIR_MAIN_INCLUDE_DIR}/mlir/Dialect/MemRef
+
+  LINK_LIBS PUBLIC
+  MLIRBufferizationDialect
+  MLIRIR
+  MLIRMemRefDialect
 )
