@@ -246,3 +246,74 @@ func.func @call_with_cast_pair_operand() {
 //       CHECK:   %[[r2:.*]] = call @h(%[[alloc]])
 //       CHECK:   bufferization.dealloc (%[[alloc]], %[[r1]], %[[r2]] :
 //       CHECK:   return
+
+// -----
+
+// Two function arguments may be the same allocation, so a dealloc of one that
+// retains the other is not simplified by its origin, memref or not.
+
+// CHECK-LABEL: func @dealloc_buffer_like_retained
+//  CHECK-SAME: ([[A:%.+]]: !test.test_memref<[4], f32>, [[C:%.+]]: i1, [[R:%.+]]: !test.test_memref<[4], f32>, [[M:%.+]]: memref<4xf32>)
+//       CHECK: [[D0:%.+]] = bufferization.dealloc ([[A]] : !test.test_memref<[4], f32>) if ([[C]]) retain ([[R]] : !test.test_memref<[4], f32>)
+//       CHECK: [[D1:%.+]] = bufferization.dealloc ([[M]] : memref<4xf32>) if ([[C]]) retain ([[R]] : !test.test_memref<[4], f32>)
+//       CHECK: return [[D0]], [[D1]]
+func.func @dealloc_buffer_like_retained(%a: !test.test_memref<[4], f32>,
+                                        %c: i1,
+                                        %r: !test.test_memref<[4], f32>,
+                                        %m: memref<4xf32>) -> (i1, i1) {
+  %0 = bufferization.dealloc (%a : !test.test_memref<[4], f32>) if (%c)
+    retain (%r : !test.test_memref<[4], f32>)
+  %1 = bufferization.dealloc (%m : memref<4xf32>) if (%c)
+    retain (%r : !test.test_memref<[4], f32>)
+  return %0, %1 : i1, i1
+}
+
+// -----
+
+// Two allocations are different buffers, and an allocation is not a function
+// argument, so a dealloc of an allocation retains neither, memref or not.
+
+// CHECK-LABEL: func @remove_retained_buffer_like_guaranteed_to_not_alias
+//  CHECK-SAME: ([[C:%.+]]: i1, [[ARG:%.+]]: !test.test_memref<[4], f32>)
+//  CHECK-NEXT: [[FALSE:%.+]] = arith.constant false
+//  CHECK-NEXT: [[ALLOC:%.+]] = "test.alloc_buffer_like"()
+//  CHECK-NEXT: bufferization.dealloc ([[ALLOC]] : !test.test_memref<[4], f32>) if ([[C]]){{$}}
+//  CHECK-NEXT: return [[FALSE]], [[FALSE]], [[ALLOC]] :
+func.func @remove_retained_buffer_like_guaranteed_to_not_alias(
+    %c: i1, %arg: !test.test_memref<[4], f32>)
+    -> (i1, i1, !test.test_memref<[4], f32>) {
+  %alloc = "test.alloc_buffer_like"() : () -> !test.test_memref<[4], f32>
+  %alloc0 = "test.alloc_buffer_like"() : () -> !test.test_memref<[4], f32>
+  %0:2 = bufferization.dealloc (%alloc : !test.test_memref<[4], f32>) if (%c)
+    retain (%alloc0, %arg : !test.test_memref<[4], f32>,
+                            !test.test_memref<[4], f32>)
+  return %0#0, %0#1, %alloc : i1, i1, !test.test_memref<[4], f32>
+}
+
+// -----
+
+// A call may return a buffer passed to it, so a value forwarded from a call
+// result originates from the call result and from the buffers passed to the
+// call, memref or not. Whether it is the same allocation as the call result is
+// not known, and a dealloc of the call result that retains it is kept.
+
+// CHECK-LABEL: func @dealloc_call_result_retained
+//       CHECK: [[R:%.+]] = call @buffer_like_callee
+//       CHECK: [[L:%.+]] = scf.for
+//       CHECK: [[D:%.+]] = bufferization.dealloc ([[R]] : !test.test_memref<[4], f32>) if ({{.*}}) retain ([[L]] : !test.test_memref<[4], f32>)
+//  CHECK-NEXT: return [[D]]
+func.func private @buffer_like_callee(!test.test_memref<[4], f32>)
+    -> !test.test_memref<[4], f32>
+func.func @dealloc_call_result_retained(%c: i1, %lb: index, %ub: index,
+                                        %step: index) -> i1 {
+  %alloc = "test.alloc_buffer_like"() : () -> !test.test_memref<[4], f32>
+  %0 = call @buffer_like_callee(%alloc)
+    : (!test.test_memref<[4], f32>) -> !test.test_memref<[4], f32>
+  %1 = scf.for %i = %lb to %ub step %step iter_args(%m = %0)
+      -> !test.test_memref<[4], f32> {
+    scf.yield %m : !test.test_memref<[4], f32>
+  }
+  %2 = bufferization.dealloc (%0 : !test.test_memref<[4], f32>) if (%c)
+    retain (%1 : !test.test_memref<[4], f32>)
+  return %2 : i1
+}

@@ -58,6 +58,18 @@ std::optional<Operation *> TestAllocBufferOp::buildDealloc(OpBuilder &builder,
 }
 
 //===----------------------------------------------------------------------===//
+// TestAllocBufferLikeOp
+//===----------------------------------------------------------------------===//
+
+std::optional<Operation *>
+TestAllocBufferLikeOp::buildDealloc(OpBuilder &builder, Value alloc) {
+  if (!isa<TestMemrefType>(alloc.getType()))
+    return std::nullopt;
+  return TestDeallocBufferOp::create(builder, alloc.getLoc(), alloc)
+      .getOperation();
+}
+
+//===----------------------------------------------------------------------===//
 // TestBranchOp
 //===----------------------------------------------------------------------===//
 

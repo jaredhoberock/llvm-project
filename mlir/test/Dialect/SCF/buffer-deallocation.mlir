@@ -50,3 +50,18 @@ func.func @reduce(%buffer: memref<100xf32>) {
 //       CHECK:   [[ALLOC:%.+]] = memref.alloc(
 //       CHECK:   bufferization.dealloc ([[ALLOC]] :{{.*}}) if (%true
 //       CHECK:   scf.reduce.return
+
+// -----
+
+func.func @reduce_buffer_like(%lb: index, %ub: index, %step: index,
+                              %init: !test.test_memref<[4], f32>) {
+  %0 = scf.parallel (%iv) = (%lb) to (%ub) step (%step) init (%init)
+      -> !test.test_memref<[4], f32> {
+    scf.reduce(%init : !test.test_memref<[4], f32>) {
+      ^bb0(%lhs : !test.test_memref<[4], f32>, %rhs: !test.test_memref<[4], f32>):
+        // expected-error @below {{only supported when operand is not a MemRef}}
+        scf.reduce.return %lhs : !test.test_memref<[4], f32>
+    }
+  }
+  func.return
+}
