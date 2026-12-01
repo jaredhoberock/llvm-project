@@ -456,3 +456,20 @@ func.func @to_buffer_of_to_tensor_buffer_like(
     : !test.test_tensor<[4], f32> to !test.test_memref<[4], f32>
   return %b : !test.test_memref<[4], f32>
 }
+
+// -----
+
+// A pair that can be neither cast nor copied, a buffer that is not a memref
+// to a memref, is left as it is, and canonicalization converges.
+
+// CHECK-LABEL: func @to_buffer_of_to_tensor_buffer_like_to_memref(
+//       CHECK:   bufferization.to_tensor
+//       CHECK:   bufferization.to_buffer
+//   CHECK-NOT:   memref.alloc
+func.func @to_buffer_of_to_tensor_buffer_like_to_memref(
+    %m: !test.test_memref<[4], f32>) -> memref<4xf32> {
+  %t = bufferization.to_tensor %m
+    : !test.test_memref<[4], f32> to !test.test_tensor<[4], f32>
+  %b = bufferization.to_buffer %t : !test.test_tensor<[4], f32> to memref<4xf32>
+  return %b : memref<4xf32>
+}

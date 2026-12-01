@@ -82,6 +82,57 @@ FailureOr<Value> allocateTestMemref(OpBuilder &b, Location loc,
   return UnrealizedConversionCastOp::create(b, loc, type, alloc).getResult(0);
 }
 
+/// Returns whether a `memref.cast` from `source` to `target` holds for every
+/// value of `source`: the two are cast compatible, and no dynamic extent,
+/// offset or stride of `source` is static in `target`.
+bool memRefCastHoldsForEveryValue(MemRefType source, MemRefType target) {
+  if (!memref::CastOp::areCastCompatible(source, target))
+    return false;
+  auto dynamicToStatic = [](int64_t a, int64_t b) {
+    return ShapedType::isDynamic(a) && ShapedType::isStatic(b);
+  };
+  for (auto [a, b] : llvm::zip(source.getShape(), target.getShape()))
+    if (dynamicToStatic(a, b))
+      return false;
+  int64_t sourceOffset, targetOffset;
+  SmallVector<int64_t> sourceStrides, targetStrides;
+  if (failed(source.getStridesAndOffset(sourceStrides, sourceOffset)) ||
+      failed(target.getStridesAndOffset(targetStrides, targetOffset)) ||
+      dynamicToStatic(sourceOffset, targetOffset))
+    return false;
+  for (auto [a, b] : llvm::zip(sourceStrides, targetStrides))
+    if (dynamicToStatic(a, b))
+      return false;
+  return true;
+}
+
+/// Casts a test memref to another test memref as `memref.cast` of the builtin
+/// memrefs they stand for, where that cast holds for every value, and two
+/// builtin memrefs with `memref.cast` where they are cast compatible. Fails,
+/// building nothing, for any other pair.
+FailureOr<Value> castTestMemref(OpBuilder &b, Location loc, Type type,
+                                Value buffer) {
+  if (isa<BaseMemRefType>(type) && isa<BaseMemRefType>(buffer.getType())) {
+    if (!memref::CastOp::areCastCompatible(buffer.getType(), type))
+      return failure();
+    return memref::CastOp::create(b, loc, type, buffer).getResult();
+  }
+  auto source = dyn_cast<test::TestMemrefType>(buffer.getType());
+  auto target = dyn_cast<test::TestMemrefType>(type);
+  if (!source || !target)
+    return failure();
+  auto getBuiltinType = [](test::TestMemrefType type) {
+    return MemRefType::get(type.getShape(), type.getElementType(),
+                           type.getLayout());
+  };
+  if (!memRefCastHoldsForEveryValue(getBuiltinType(source),
+                                    getBuiltinType(target)))
+    return failure();
+  Value cast = memref::CastOp::create(b, loc, getBuiltinType(target),
+                                      getAsBuiltinMemRef(b, loc, buffer));
+  return UnrealizedConversionCastOp::create(b, loc, type, cast).getResult(0);
+}
+
 struct TestOneShotModuleBufferizePass
     : public PassWrapper<TestOneShotModuleBufferizePass, OperationPass<>> {
   MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(TestOneShotModuleBufferizePass)
@@ -117,6 +168,11 @@ struct TestOneShotModuleBufferizePass
   Option<bool> allocateTestMemrefs{
       *this, "allocate-test-memrefs",
       llvm::cl::desc("Allocate and copy test memrefs as builtin memrefs."),
+      llvm::cl::init(false)};
+  Option<bool> testMemrefCast{
+      *this, "test-memref-cast",
+      llvm::cl::desc("Cast a test memref as the builtin memref it stands for "
+                     "where the cast holds for every value."),
       llvm::cl::init(false)};
 
   void runOnOperation() override {
@@ -199,9 +255,12 @@ struct TestOneShotModuleBufferizePass
       }
       return rhsLayout ? y : x;
     };
-    opt.castFn = [&](OpBuilder &b, Location loc, Type dest, Value value) {
-      return test::TestDummyCastOp::create(b, loc, dest, value).getResult();
-    };
+    if (testMemrefCast)
+      opt.castFn = castTestMemref;
+    else
+      opt.castFn = [&](OpBuilder &b, Location loc, Type dest, Value value) {
+        return test::TestDummyCastOp::create(b, loc, dest, value).getResult();
+      };
     if (allocateTestMemrefs) {
       opt.bufferAllocationFn = allocateTestMemref;
       opt.memCpyFn = [](OpBuilder &b, Location loc, Value from, Value to) {

@@ -258,7 +258,8 @@ struct BufferizationOptions {
   /// Buffer allocator function: Generate an allocation of a buffer that is not
   /// a memref with the given type and alignment. The allocation has the shape
   /// of the given buffer, which is null if there is no such buffer. Returns
-  /// failure if the buffer cannot be allocated.
+  /// failure if the buffer cannot be allocated. `castOrReallocBufferValue` also
+  /// calls it to copy a buffer that is not a memref into a memref.
   using BufferAllocationFn = std::function<FailureOr<Value>(
       OpBuilder &, Location, BufferLikeType, Value, unsigned int)>;
   /// Memcpy function: Generate a memcpy between two buffers.
@@ -267,7 +268,10 @@ struct BufferizationOptions {
   /// Cast function: Convert a buffer value to a new value with the specified
   /// type. This method is typically used when a simple cast-like operation is
   /// sufficient to convert the buffer value, for example, when layout maps
-  /// between buffer value and resulting type do not match.
+  /// between buffer value and resulting type do not match. For a pair of
+  /// buffers that are not two memrefs, `castOrReallocBufferValue` trusts the
+  /// function to refuse a cast that can fail when the program runs, and copies
+  /// the buffer where it refuses.
   using CastFn =
       std::function<FailureOr<Value>(OpBuilder &, Location, Type, Value)>;
   /// Initializer function for analysis state.
