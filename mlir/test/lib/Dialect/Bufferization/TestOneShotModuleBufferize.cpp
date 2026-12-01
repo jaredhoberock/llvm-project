@@ -12,6 +12,7 @@
 #include "mlir/Dialect/Bufferization/Transforms/OneShotModuleBufferize.h"
 #include "mlir/Dialect/Bufferization/Transforms/Transforms.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/Dialect/MemRef/IR/MemRef.h"
 #include "mlir/Pass/Pass.h"
 
 #include "TestAttributes.h" // TestTensorEncodingAttr, TestMemRefLayoutAttr
@@ -46,6 +47,41 @@ getLayoutFromBuffer(bufferization::BufferLikeType buffer) {
   return dyn_cast_or_null<test::TestMemRefLayoutAttr>(layout);
 }
 
+/// Returns `buffer`, a builtin memref or a test memref, as a builtin memref: a
+/// test memref is cast to the builtin memref of its shape, element type and
+/// layout.
+Value getAsBuiltinMemRef(OpBuilder &b, Location loc, Value buffer) {
+  auto type = dyn_cast<test::TestMemrefType>(buffer.getType());
+  if (!type)
+    return buffer;
+  auto memrefType =
+      MemRefType::get(type.getShape(), type.getElementType(), type.getLayout());
+  return UnrealizedConversionCastOp::create(b, loc, memrefType, buffer)
+      .getResult(0);
+}
+
+/// Allocates a test memref as the builtin memref of its shape and element
+/// type, with the dynamic extents of `like`.
+FailureOr<Value> allocateTestMemref(OpBuilder &b, Location loc,
+                                    bufferization::BufferLikeType type,
+                                    Value like, unsigned alignment) {
+  auto testType = dyn_cast<test::TestMemrefType>(type);
+  if (!testType)
+    return failure();
+  auto memrefType =
+      MemRefType::get(testType.getShape(), testType.getElementType());
+  SmallVector<Value> dynamicDims;
+  if (!memrefType.hasStaticShape()) {
+    if (!like)
+      return failure();
+    bufferization::populateDynamicDimSizes(
+        b, loc, getAsBuiltinMemRef(b, loc, like), dynamicDims);
+  }
+  Value alloc = memref::AllocOp::create(b, loc, memrefType, dynamicDims,
+                                        b.getI64IntegerAttr(alignment));
+  return UnrealizedConversionCastOp::create(b, loc, type, alloc).getResult(0);
+}
+
 struct TestOneShotModuleBufferizePass
     : public PassWrapper<TestOneShotModuleBufferizePass, OperationPass<>> {
   MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(TestOneShotModuleBufferizePass)
@@ -77,6 +113,10 @@ struct TestOneShotModuleBufferizePass
       *this, "test-tensor-to-dynamic-memref",
       llvm::cl::desc("Convert test tensors to builtin memrefs with dynamic "
                      "extents."),
+      llvm::cl::init(false)};
+  Option<bool> allocateTestMemrefs{
+      *this, "allocate-test-memrefs",
+      llvm::cl::desc("Allocate and copy test memrefs as builtin memrefs."),
       llvm::cl::init(false)};
 
   void runOnOperation() override {
@@ -162,6 +202,14 @@ struct TestOneShotModuleBufferizePass
     opt.castFn = [&](OpBuilder &b, Location loc, Type dest, Value value) {
       return test::TestDummyCastOp::create(b, loc, dest, value).getResult();
     };
+    if (allocateTestMemrefs) {
+      opt.bufferAllocationFn = allocateTestMemref;
+      opt.memCpyFn = [](OpBuilder &b, Location loc, Value from, Value to) {
+        memref::CopyOp::create(b, loc, getAsBuiltinMemRef(b, loc, from),
+                               getAsBuiltinMemRef(b, loc, to));
+        return success();
+      };
+    }
     // Function signature update only works with memref.cast. Disable it to
     // align behaviour for upstream and user casts.
     opt.inferFunctionResultLayout = false;

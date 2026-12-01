@@ -367,9 +367,19 @@ FailureOr<Value> defaultCreateAlloc(OpBuilder &b, Location loc, MemRefType type,
   return memref::AllocOp::create(b, loc, type, dynShape).getResult();
 }
 
-/// Create a memory copy between two memref buffers.
+/// Refuse to allocate a buffer that is not a memref.
+FailureOr<Value> defaultCreateBufferAlloc(OpBuilder &, Location, BufferLikeType,
+                                          Value, unsigned) {
+  return failure();
+}
+
+/// Create a `memref.copy` between two memrefs; refuse any other pair, building
+/// nothing.
 LogicalResult defaultCreateMemCpy(OpBuilder &b, Location loc, Value from,
                                   Value to) {
+  if (!isa<BaseMemRefType>(from.getType()) ||
+      !isa<BaseMemRefType>(to.getType()))
+    return failure();
   memref::CopyOp::create(b, loc, from, to);
   return success();
 }
@@ -431,8 +441,9 @@ defaultReconcileBufferTypeMismatch(BufferLikeType x, BufferLikeType y,
 
 // Default constructor for BufferizationOptions.
 BufferizationOptions::BufferizationOptions()
-    : allocationFn(defaultCreateAlloc), memCpyFn(defaultCreateMemCpy),
-      castFn(defaultCreateCast),
+    : allocationFn(defaultCreateAlloc),
+      bufferAllocationFn(defaultCreateBufferAlloc),
+      memCpyFn(defaultCreateMemCpy), castFn(defaultCreateCast),
       functionArgTypeConverterFn(defaultFunctionArgTypeConverter),
       unknownTypeConverterFn(defaultUnknownTypeConverter),
       reconcileBufferTypeMismatchFn(defaultReconcileBufferTypeMismatch) {}

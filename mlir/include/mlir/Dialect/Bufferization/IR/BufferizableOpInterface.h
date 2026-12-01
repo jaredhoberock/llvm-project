@@ -255,6 +255,12 @@ struct BufferizationOptions {
   /// dynamic extents and alignment.
   using AllocationFn = std::function<FailureOr<Value>(
       OpBuilder &, Location, MemRefType, ValueRange, unsigned int)>;
+  /// Buffer allocator function: Generate an allocation of a buffer that is not
+  /// a memref with the given type and alignment. The allocation has the shape
+  /// of the given buffer, which is null if there is no such buffer. Returns
+  /// failure if the buffer cannot be allocated.
+  using BufferAllocationFn = std::function<FailureOr<Value>(
+      OpBuilder &, Location, BufferLikeType, Value, unsigned int)>;
   /// Memcpy function: Generate a memcpy between two buffers.
   using MemCpyFn =
       std::function<LogicalResult(OpBuilder &, Location, Value, Value)>;
@@ -338,6 +344,9 @@ struct BufferizationOptions {
 
   /// Create a memref allocation with the given type and dynamic extents.
   AllocationFn allocationFn = nullptr;
+
+  /// Create an allocation of a buffer that is not a memref. Fails by default.
+  BufferAllocationFn bufferAllocationFn = nullptr;
 
   /// Creates a memcpy between two given buffers.
   MemCpyFn memCpyFn = nullptr;
