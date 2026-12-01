@@ -30,8 +30,9 @@ def OwnershipBasedBufferDeallocationPass
     definition is available ideally also already adhere to the ABI.
     Otherwise, all MemRef write operations in the input IR must dominate all
     MemRef read operations in the input IR. Then, the pass may modify the input
-    IR by inserting `bufferization.clone` operations such that the output IR
-    adheres to the function boundary ABI:
+    IR by inserting copies, built by the `buildClone` of the allocation
+    operation's `AllocationOpInterface`, such that the output IR adheres to the
+    function boundary ABI:
     * When a MemRef is passed as a function argument, ownership is never
       acquired. It is always the caller's responsibility to deallocate such
       MemRefs.

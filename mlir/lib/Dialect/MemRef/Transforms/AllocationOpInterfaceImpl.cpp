@@ -28,6 +28,8 @@ struct DefaultAllocationInterface
         .getOperation();
   }
   static std::optional<Value> buildClone(OpBuilder &builder, Value alloc) {
+    if (!isa<BaseMemRefType>(alloc.getType()))
+      return std::nullopt;
     return bufferization::CloneOp::create(builder, alloc.getLoc(), alloc)
         .getResult();
   }

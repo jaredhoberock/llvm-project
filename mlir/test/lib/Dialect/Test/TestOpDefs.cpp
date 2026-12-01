@@ -9,6 +9,7 @@
 #include "TestDialect.h"
 #include "TestOps.h"
 #include "mlir/Dialect/Bufferization/IR/Bufferization.h"
+#include "mlir/Dialect/MemRef/IR/MemRef.h"
 #include "mlir/Dialect/Tensor/IR/Tensor.h"
 #include "mlir/IR/Verifier.h"
 #include "mlir/Interfaces/FunctionImplementation.h"
@@ -57,6 +58,22 @@ std::optional<Operation *> TestAllocBufferOp::buildDealloc(OpBuilder &builder,
       .getOperation();
 }
 
+/// The copy reads the operation enclosing its insertion point, as a copy that
+/// is built differently by where it is built does, and builds nothing outside
+/// a function.
+std::optional<Value> TestAllocBufferOp::buildClone(OpBuilder &builder,
+                                                   Value buffer) {
+  auto type = dyn_cast<MemRefType>(buffer.getType());
+  Operation *parent = builder.getInsertionBlock()->getParentOp();
+  if (!type || !type.hasStaticShape() || !parent ||
+      !(isa<FunctionOpInterface>(parent) ||
+        parent->getParentOfType<FunctionOpInterface>()))
+    return std::nullopt;
+  Value clone = TestAllocBufferOp::create(builder, buffer.getLoc(), type);
+  memref::CopyOp::create(builder, buffer.getLoc(), buffer, clone);
+  return clone;
+}
+
 //===----------------------------------------------------------------------===//
 // TestAllocBufferLikeOp
 //===----------------------------------------------------------------------===//
@@ -67,6 +84,14 @@ TestAllocBufferLikeOp::buildDealloc(OpBuilder &builder, Value alloc) {
     return std::nullopt;
   return TestDeallocBufferOp::create(builder, alloc.getLoc(), alloc)
       .getOperation();
+}
+
+std::optional<Value> TestAllocBufferLikeOp::buildClone(OpBuilder &builder,
+                                                       Value buffer) {
+  if (!isa<TestMemrefType>(buffer.getType()))
+    return std::nullopt;
+  return bufferization::CloneOp::create(builder, buffer.getLoc(), buffer)
+      .getResult();
 }
 
 //===----------------------------------------------------------------------===//

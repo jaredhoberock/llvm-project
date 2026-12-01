@@ -105,9 +105,10 @@ as an `i1` value for any SSA value of `memref` type, indicating whether the
 basic block in which it was materialized has ownership of this MemRef. Ideally,
 this is a constant `true` or `false`, but might also be a non-constant SSA
 value. To keep track of those ownership values without immediately materializing
-them (which might require insertion of `bufferization.clone` operations or
-operations checking for aliasing at runtime at positions where we don't actually
-need a materialized value), we use the `Ownership` class. This class represents
+them (which might require insertion of copies, built by the allocation
+operation's `buildClone`, or operations checking for aliasing at runtime at
+positions where we don't actually need a materialized value), we use the
+`Ownership` class. This class represents
 the ownership in three states forming a lattice on a partial order:
 ```
 forall X in SSA values. uninitialized < unique(X) < unknown
@@ -271,8 +272,8 @@ func.func @example(%memref: memref<?xi8>, %select_cond: i1, %br_cond: i1) {
   %false = arith.constant false
   %true = arith.constant true
 
-  // The ownership of a MemRef defined by the `memref.alloc` operation is always
-  // assigned to be 'true'.
+  // The ownership of a MemRef defined by the allocation operation, by default
+  // `memref.alloc`, is always assigned to be 'true'.
   %alloc = memref.alloc() : memref<?xi8>
 
   // The ownership of a MemRef defined by the `memref.alloca` operation is
