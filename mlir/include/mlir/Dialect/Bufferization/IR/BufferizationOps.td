@@ -597,7 +597,9 @@ def Bufferization_DeallocOp : Bufferization_Op<"dealloc", [
     `retained` memref operands may be arbitrary memrefs.
 
     The operands may be values of any type implementing `BufferLikeType`; this
-    operation's lowering to the `memref` dialect handles memrefs only.
+    operation's lowering builds each operand's deallocation with the
+    `AllocationOpInterface` of an allocation operation and each operand's
+    allocation id with the operand's `BufferLikeType`.
 
     This operation returns a variadic number of `updatedConditions` operands,
     one updated condition per retained memref. An updated condition indicates
