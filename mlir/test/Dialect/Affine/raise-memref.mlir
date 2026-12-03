@@ -136,3 +136,18 @@ func.func @non_affine(%N : index) {
 // CHECK:                  %[[ij:.*]] = arith.muli %[[i]], %[[j]]
 // CHECK:                  %[[v:.*]] = memref.load %{{.*}}[%[[i]], %[[ij]]]
 // CHECK:                  memref.store %[[v]], %{{.*}}[%[[ij]], %[[ij]]]
+
+// An affine access has no atomic ordering, so an atomic access is not raised.
+// CHECK-LABEL:    func @atomic(
+func.func @atomic(%N : index) {
+  %2 = memref.alloc() : memref<1024xi32>
+  affine.for %i = 0 to %N {
+    %7 = memref.load %2[%i] atomic acquire {alignment = 4} : memref<1024xi32>
+    memref.store %7, %2[%i] atomic release {alignment = 4} : memref<1024xi32>
+  }
+  return
+}
+
+// CHECK:          affine.for %[[i:.*]] =
+// CHECK:             %[[v:.*]] = memref.load %{{.*}}[%[[i]]] atomic acquire
+// CHECK:             memref.store %[[v]], %{{.*}}[%[[i]]] atomic release

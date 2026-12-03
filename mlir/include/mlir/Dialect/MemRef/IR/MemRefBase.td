@@ -9,6 +9,7 @@
 #ifndef MEMREF_BASE
 #define MEMREF_BASE
 
+include "mlir/IR/EnumAttr.td"
 include "mlir/IR/OpBase.td"
 
 def MemRef_Dialect : Dialect {
@@ -28,6 +29,16 @@ def MemRef_Dialect : Dialect {
     "ub::UBDialect"
   ];
   let hasConstantMaterializer = 1;
+}
+
+// The orderings of LLVM's memory model.
+def MemRef_AtomicOrdering : I64EnumAttr<
+    "AtomicOrdering", "atomic ordering of a memory access",
+    [I64EnumAttrCase<"not_atomic", 0>, I64EnumAttrCase<"unordered", 1>,
+     I64EnumAttrCase<"monotonic", 2>, I64EnumAttrCase<"acquire", 4>,
+     I64EnumAttrCase<"release", 5>, I64EnumAttrCase<"acq_rel", 6>,
+     I64EnumAttrCase<"seq_cst", 7>]> {
+  let cppNamespace = "::mlir::memref";
 }
 
 #endif // MEMREF_BASE

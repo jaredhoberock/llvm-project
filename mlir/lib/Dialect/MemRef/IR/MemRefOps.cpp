@@ -1806,6 +1806,61 @@ GetGlobalOp::verifySymbolUses(SymbolTableCollection &symbolTable) {
 // LoadOp
 //===----------------------------------------------------------------------===//
 
+/// Adds the effects on memory other than the accessed memref of an access with
+/// the given ordering. An access that is `monotonic` or stronger may
+/// synchronize with other threads, which from the point of view of the program
+/// reads and writes arbitrary memory.
+static void addAtomicOrderingEffects(
+    AtomicOrdering ordering,
+    SmallVectorImpl<SideEffects::EffectInstance<MemoryEffects::Effect>>
+        &effects) {
+  if (ordering == AtomicOrdering::not_atomic ||
+      ordering == AtomicOrdering::unordered)
+    return;
+  effects.emplace_back(MemoryEffects::Write::get());
+  effects.emplace_back(MemoryEffects::Read::get());
+}
+
+/// Verifies the ordering and the syncscope of a load or a store whose value
+/// has type `valueType`. An atomic access requires an integer or float value
+/// whose bit width is a power of two of at least 8, an ordering that is not in
+/// `unsupportedOrderings`, and an alignment; a non-atomic access has no
+/// syncscope.
+template <typename OpTy>
+static LogicalResult
+verifyAtomicMemOp(OpTy memOp, Type valueType,
+                  ArrayRef<AtomicOrdering> unsupportedOrderings) {
+  if (memOp.getOrdering() != AtomicOrdering::not_atomic) {
+    if (!isa<IntegerType, FloatType>(valueType) ||
+        valueType.getIntOrFloatBitWidth() < 8 ||
+        !llvm::isPowerOf2_32(valueType.getIntOrFloatBitWidth()))
+      return memOp.emitOpError("unsupported type ")
+             << valueType << " for atomic access";
+    if (llvm::is_contained(unsupportedOrderings, memOp.getOrdering()))
+      return memOp.emitOpError("unsupported ordering '")
+             << stringifyAtomicOrdering(memOp.getOrdering()) << "'";
+    if (!memOp.getAlignment())
+      return memOp.emitOpError("expected alignment for atomic access");
+    return success();
+  }
+  if (memOp.getSyncscope())
+    return memOp.emitOpError(
+        "expected syncscope to be null for non-atomic access");
+  return success();
+}
+
+void LoadOp::getEffects(
+    SmallVectorImpl<SideEffects::EffectInstance<MemoryEffects::Effect>>
+        &effects) {
+  effects.emplace_back(MemoryEffects::Read::get(), &getMemrefMutable());
+  addAtomicOrderingEffects(getOrdering(), effects);
+}
+
+LogicalResult LoadOp::verify() {
+  return verifyAtomicMemOp(*this, getType(),
+                           {AtomicOrdering::release, AtomicOrdering::acq_rel});
+}
+
 OpFoldResult LoadOp::fold(FoldAdaptor adaptor) {
   /// load(memrefcast) -> load
   if (succeeded(foldMemRefCast(*this)))
@@ -3040,6 +3095,18 @@ ReshapeOp::bubbleDownCasts(OpBuilder &builder) {
 // StoreOp
 //===----------------------------------------------------------------------===//
 
+void StoreOp::getEffects(
+    SmallVectorImpl<SideEffects::EffectInstance<MemoryEffects::Effect>>
+        &effects) {
+  effects.emplace_back(MemoryEffects::Write::get(), &getMemrefMutable());
+  addAtomicOrderingEffects(getOrdering(), effects);
+}
+
+LogicalResult StoreOp::verify() {
+  return verifyAtomicMemOp(*this, getValue().getType(),
+                           {AtomicOrdering::acquire, AtomicOrdering::acq_rel});
+}
+
 LogicalResult StoreOp::fold(FoldAdaptor adaptor,
                             SmallVectorImpl<OpFoldResult> &results) {
   /// store(memrefcast) -> store
@@ -4104,6 +4171,8 @@ AtomicRMWOp::updateMemrefAndIndices(RewriterBase &rewriter, Value newMemref,
 //===----------------------------------------------------------------------===//
 // TableGen'd op method definitions
 //===----------------------------------------------------------------------===//
+
+#include "mlir/Dialect/MemRef/IR/MemRefEnums.cpp.inc"
 
 #define GET_OP_CLASSES
 #include "mlir/Dialect/MemRef/IR/MemRefOps.cpp.inc"

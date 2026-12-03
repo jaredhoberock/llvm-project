@@ -216,6 +216,20 @@ func.func @load_store_vec4f32_dynamic_physical(%arg0: memref<?xvector<4xf32>, #s
   return
 }
 
+// An atomic load or store is not converted.
+// CHECK-LABEL: @load_store_atomic
+func.func @load_store_atomic(%arg0: memref<4xi32, #spirv.storage_class<StorageBuffer>>, %arg1: memref<4xf32, #spirv.storage_class<StorageBuffer>>, %i: index) {
+  //     CHECK: memref.load %{{.+}} atomic acquire
+  //     CHECK: memref.load %{{.+}} atomic acquire
+  //     CHECK: memref.store %{{.+}} atomic release
+  //     CHECK: memref.store %{{.+}} atomic release
+  %0 = memref.load %arg0[%i] atomic acquire {alignment = 4} : memref<4xi32, #spirv.storage_class<StorageBuffer>>
+  %1 = memref.load %arg1[%i] atomic acquire {alignment = 4} : memref<4xf32, #spirv.storage_class<StorageBuffer>>
+  memref.store %0, %arg0[%i] atomic release {alignment = 4} : memref<4xi32, #spirv.storage_class<StorageBuffer>>
+  memref.store %1, %arg1[%i] atomic release {alignment = 4} : memref<4xf32, #spirv.storage_class<StorageBuffer>>
+  return
+}
+
 } // end module
 
 // -----
@@ -568,6 +582,16 @@ module attributes {
     SPV_KHR_16bit_storage
   ]>, #spirv.resource_limits<>>
 } {
+  // An atomic load from an image is not converted.
+  // CHECK-LABEL: @load_atomic_from_image_1D(
+  func.func @load_atomic_from_image_1D(%arg0: memref<1xf32, #spirv.storage_class<Image>>) -> f32 {
+    %cst = arith.constant 0 : index
+    // CHECK-NOT: spirv.ImageFetch
+    // CHECK: memref.load %{{.*}} atomic acquire
+    %0 = memref.load %arg0[%cst] atomic acquire {alignment = 4} : memref<1xf32, #spirv.storage_class<Image>>
+    return %0 : f32
+  }
+
   // CHECK-LABEL: @load_from_image_1D(
   // CHECK-SAME: %[[ARG0:.*]]: memref<1xf32, #spirv.storage_class<Image>>, %[[ARG1:.*]]: memref<1xf32, #spirv.storage_class<StorageBuffer>>
   func.func @load_from_image_1D(%arg0: memref<1xf32, #spirv.storage_class<Image>>, %arg1: memref<1xf32, #spirv.storage_class<StorageBuffer>>) {

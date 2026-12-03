@@ -80,6 +80,24 @@ func.func @decompose_load(%arg0 : memref<?x?x?xf32>) {
 
 // -----
 
+//       CHECK: @decompose_atomic_load_store
+//       CHECK:  gpu.launch
+//       CHECK:  %[[PTR:.*]] = memref.reinterpret_cast
+//       CHECK:  %[[RES:.*]] = memref.load %[[PTR]][] atomic syncscope("agent") acquire {alignment = 8 : i64} : memref<i64, strided<[], offset: ?>>
+//       CHECK:  memref.store %[[RES]], %{{.*}}[] atomic syncscope("agent") release {alignment = 8 : i64} : memref<i64, strided<[], offset: ?>>
+func.func @decompose_atomic_load_store(%arg0 : memref<?x?xi64>) {
+  %c1 = arith.constant 1 : index
+  gpu.launch blocks(%bx, %by, %bz) in (%grid_x = %c1, %grid_y = %c1, %grid_z = %c1)
+             threads(%tx, %ty, %tz) in (%block_x = %c1, %block_y = %c1, %block_z = %c1) {
+    %res = memref.load %arg0[%tx, %ty] atomic syncscope("agent") acquire {alignment = 8} : memref<?x?xi64>
+    memref.store %res, %arg0[%ty, %tx] atomic syncscope("agent") release {alignment = 8} : memref<?x?xi64>
+    gpu.terminator
+  }
+  return
+}
+
+// -----
+
 //       CHECK: #[[MAP:.*]] = affine_map<()[s0, s1, s2, s3, s4] -> (s0 * s1 + s2 * s3 + s4)>
 //       CHECK: @decompose_subview
 //  CHECK-SAME: (%[[MEM:.*]]: memref<?x?x?xf32>)

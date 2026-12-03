@@ -449,6 +449,8 @@ struct ConvertLoad final : public OpConversionPattern<memref::LoadOp> {
   matchAndRewrite(memref::LoadOp op, OpAdaptor operands,
                   ConversionPatternRewriter &rewriter) const override {
     Location loc = op.getLoc();
+    if (op.getOrdering() != memref::AtomicOrdering::not_atomic)
+      return rewriter.notifyMatchFailure(loc, "atomic loads are not supported");
     auto resultTy = getTypeConverter()->convertType(op.getType());
     if (!resultTy) {
       return rewriter.notifyMatchFailure(loc, "cannot convert type");
@@ -488,6 +490,9 @@ struct ConvertStore final : public OpConversionPattern<memref::StoreOp> {
   matchAndRewrite(memref::StoreOp op, OpAdaptor operands,
                   ConversionPatternRewriter &rewriter) const override {
     Location loc = op.getLoc();
+    if (op.getOrdering() != memref::AtomicOrdering::not_atomic)
+      return rewriter.notifyMatchFailure(loc,
+                                         "atomic stores are not supported");
     auto arrayValue =
         dyn_cast<TypedValue<emitc::ArrayType>>(operands.getMemref());
     Value ptr = getMemRefPointer(operands.getMemref());

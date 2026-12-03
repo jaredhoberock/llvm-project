@@ -106,3 +106,19 @@ func.func @unsupported_type_i4() {
   %0 = memref.alloca() : memref<4xi4>
   return
 }
+
+// -----
+
+func.func @load_atomic(%arg0: memref<4xi32>, %i: index) -> i32 {
+  // expected-error@+1 {{failed to legalize operation 'memref.load'}}
+  %0 = memref.load %arg0[%i] atomic monotonic {alignment = 4} : memref<4xi32>
+  return %0 : i32
+}
+
+// -----
+
+func.func @store_atomic(%arg0: memref<4xi32>, %v: i32, %i: index) {
+  // expected-error@+1 {{failed to legalize operation 'memref.store'}}
+  memref.store %v, %arg0[%i] atomic monotonic {alignment = 4} : memref<4xi32>
+  return
+}

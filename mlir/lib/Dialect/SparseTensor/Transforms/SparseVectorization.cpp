@@ -290,7 +290,8 @@ static bool vectorizeSubscripts(PatternRewriter &rewriter, scf::ForOp forOp,
     // Example:
     //    a[ ind[i] ]
     if (auto load = cast.getDefiningOp<memref::LoadOp>()) {
-      if (!innermost)
+      if (!innermost ||
+          load.getOrdering() != memref::AtomicOrdering::not_atomic)
         return false;
       if (codegen) {
         SmallVector<Value> idxs2(load.getIndices()); // no need to analyze
@@ -408,6 +409,8 @@ static bool vectorizeExpr(PatternRewriter &rewriter, scf::ForOp forOp, VL vl,
   // a[lo:hi] = ind[lo:hi], where 'lo' denotes the current index
   // and 'hi = lo + vl - 1'.
   if (auto load = dyn_cast<memref::LoadOp>(def)) {
+    if (load.getOrdering() != memref::AtomicOrdering::not_atomic)
+      return false;
     auto subs = load.getIndices();
     SmallVector<Value> idxs;
     if (vectorizeSubscripts(rewriter, forOp, vl, subs, codegen, vmask, idxs)) {
@@ -582,6 +585,8 @@ static bool vectorizeStmt(PatternRewriter &rewriter, scf::ForOp forOp, VL vl,
     }
   } else if (auto store = dyn_cast<memref::StoreOp>(last)) {
     // Analyze/vectorize store operation.
+    if (store.getOrdering() != memref::AtomicOrdering::not_atomic)
+      return false;
     auto subs = store.getIndices();
     SmallVector<Value> idxs;
     Value rhs = store.getValue();

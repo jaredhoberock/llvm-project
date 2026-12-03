@@ -93,3 +93,24 @@ func.func @store_i128(%c1: i128, %m: memref<4xi128, 1>) {
   memref.store %c1, %m[%c0] : memref<4xi128, 1>
   return
 }
+
+// -----
+
+// An atomic access cannot be split into narrower accesses.
+func.func @load_atomic_i64() -> i64 {
+  %c0 = arith.constant 0 : index
+  %m = memref.alloc() : memref<4xi64, 1>
+  // expected-error@+1 {{failed to legalize operation 'memref.load' that was explicitly marked illegal}}
+  %v = memref.load %m[%c0] atomic monotonic {alignment = 8} : memref<4xi64, 1>
+  return %v : i64
+}
+
+// -----
+
+func.func @store_atomic_i64(%c1: i64) {
+  %c0 = arith.constant 0 : index
+  %m = memref.alloc() : memref<4xi64, 1>
+  // expected-error@+1 {{failed to legalize operation 'memref.store' that was explicitly marked illegal}}
+  memref.store %c1, %m[%c0] atomic monotonic {alignment = 8} : memref<4xi64, 1>
+  return
+}
