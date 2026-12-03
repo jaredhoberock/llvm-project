@@ -2012,7 +2012,8 @@ struct AtomicRMWOpLowering : public LoadStoreOpLowering<memref::AtomicRMWOp> {
                              adaptor.getMemref(), adaptor.getIndices());
     rewriter.replaceOpWithNewOp<LLVM::AtomicRMWOp>(
         atomicOp, *maybeKind, dataPtr, adaptor.getValue(),
-        LLVM::AtomicOrdering::acq_rel);
+        convertAtomicOrdering(atomicOp.getOrdering()),
+        atomicOp.getSyncscope().value_or(""));
     return success();
   }
 };

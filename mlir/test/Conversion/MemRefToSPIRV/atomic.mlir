@@ -72,6 +72,16 @@ func.func @atomic_andi_storage_buffer(%value: i32, %memref: memref<2x3x4xi32, #s
   return %0: i32
 }
 
+// An ordering other than the default, or a syncscope, is not converted.
+//      CHECK: func.func @atomic_ordering_or_syncscope
+func.func @atomic_ordering_or_syncscope(%value: i32, %memref: memref<2xi32, #spirv.storage_class<StorageBuffer>>, %i: index) -> i32 {
+  // CHECK: memref.atomic_rmw addi %{{.*}}, %{{.*}}[%{{.*}}] seq_cst
+  // CHECK: memref.atomic_rmw addi %{{.*}}, %{{.*}}[%{{.*}}] syncscope("agent")
+  %0 = memref.atomic_rmw "addi" %value, %memref[%i] seq_cst : (i32, memref<2xi32, #spirv.storage_class<StorageBuffer>>) -> i32
+  %1 = memref.atomic_rmw "addi" %0, %memref[%i] syncscope("agent") : (i32, memref<2xi32, #spirv.storage_class<StorageBuffer>>) -> i32
+  return %1: i32
+}
+
 }
 
 // -----

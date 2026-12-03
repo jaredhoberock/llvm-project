@@ -502,6 +502,17 @@ func.func @atomic_rmw(%I : memref<10xi32>, %ival : i32, %F : memref<10xf32>, %fv
 
 // -----
 
+// CHECK-LABEL: func @atomic_rmw_ordering
+// CHECK-INTERFACE-LABEL: func @atomic_rmw_ordering
+func.func @atomic_rmw_ordering(%I : memref<10xi64>, %ival : i64, %i : index) {
+  // CHECK: llvm.atomicrmw _or %{{.*}}, %{{.*}} syncscope("agent") monotonic : !llvm.ptr, i64
+  // CHECK-INTERFACE: llvm.atomicrmw _or %{{.*}}, %{{.*}} syncscope("agent") monotonic
+  memref.atomic_rmw ori %ival, %I[%i] syncscope("agent") monotonic : (i64, memref<10xi64>) -> i64
+  return
+}
+
+// -----
+
 func.func @atomic_rmw_with_offset(%I : memref<10xi32, strided<[1], offset: 5>>, %ival : i32, %i : index) {
   memref.atomic_rmw andi %ival, %I[%i] : (i32, memref<10xi32, strided<[1], offset: 5>>) -> i32
   return

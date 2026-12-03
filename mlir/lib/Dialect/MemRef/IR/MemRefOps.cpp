@@ -4112,7 +4112,19 @@ ViewOp::bubbleDownCasts(OpBuilder &builder) {
 // AtomicRMWOp
 //===----------------------------------------------------------------------===//
 
+void AtomicRMWOp::getEffects(
+    SmallVectorImpl<SideEffects::EffectInstance<MemoryEffects::Effect>>
+        &effects) {
+  effects.emplace_back(MemoryEffects::Read::get(), &getMemrefMutable());
+  effects.emplace_back(MemoryEffects::Write::get(), &getMemrefMutable());
+  addAtomicOrderingEffects(getOrdering(), effects);
+}
+
 LogicalResult AtomicRMWOp::verify() {
+  if (getOrdering() == AtomicOrdering::not_atomic ||
+      getOrdering() == AtomicOrdering::unordered)
+    return emitOpError("unsupported ordering '")
+           << stringifyAtomicOrdering(getOrdering()) << "'";
   switch (getKind()) {
   case arith::AtomicRMWKind::addf:
   case arith::AtomicRMWKind::maximumf:
