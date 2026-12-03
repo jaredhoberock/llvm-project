@@ -839,6 +839,17 @@ func.func @load_with_alignment(%arg0 : memref<32xf32>, %arg1 : index) {
 
 // -----
 
+// CHECK-LABEL: func @load_atomic(
+// CHECK-INTERFACE-LABEL: func @load_atomic(
+func.func @load_atomic(%arg0 : memref<32xi64>, %arg1 : index) {
+  // CHECK: llvm.load %{{.*}} atomic syncscope("agent") acquire {alignment = 8 : i64} : !llvm.ptr -> i64
+  // CHECK-INTERFACE: llvm.load %{{.*}} atomic syncscope("agent") acquire
+  %1 = memref.load %arg0[%arg1] atomic syncscope("agent") acquire {alignment = 8} : memref<32xi64>
+  func.return
+}
+
+// -----
+
 // CHECK-LABEL: func @store_non_temporal(
 // CHECK-INTERFACE-LABEL: func @store_non_temporal(
 func.func @store_non_temporal(%input : memref<32xf32, affine_map<(d0) -> (d0)>>, %output : memref<32xf32, affine_map<(d0) -> (d0)>>) {
@@ -858,6 +869,17 @@ func.func @store_with_alignment(%arg0 : memref<32xf32>, %arg1 : f32, %arg2 : ind
   // CHECK: llvm.store %{{.*}}, %{{.*}} {alignment = 32 : i64} : f32, !llvm.ptr
   // CHECK-INTERFACE: llvm.store
   memref.store %arg1, %arg0[%arg2] {alignment = 32} : memref<32xf32>
+  func.return
+}
+
+// -----
+
+// CHECK-LABEL: func @store_atomic(
+// CHECK-INTERFACE-LABEL: func @store_atomic(
+func.func @store_atomic(%arg0 : memref<32xi64>, %arg1 : i64, %arg2 : index) {
+  // CHECK: llvm.store %{{.*}}, %{{.*}} atomic syncscope("agent") release {alignment = 8 : i64} : i64, !llvm.ptr
+  // CHECK-INTERFACE: llvm.store %{{.*}}, %{{.*}} atomic syncscope("agent") release
+  memref.store %arg1, %arg0[%arg2] atomic syncscope("agent") release {alignment = 8} : memref<32xi64>
   func.return
 }
 

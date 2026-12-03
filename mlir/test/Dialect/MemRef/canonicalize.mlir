@@ -1779,3 +1779,13 @@ func.func @no_crash_dim_of_ambiguous_subview(
   %dim = memref.dim %subview, %c1 : memref<1x?xf32, strided<[?, ?], offset: ?>>
   return %dim : index
 }
+
+// -----
+
+// An unused atomic load that is monotonic or stronger is not erased.
+// CHECK-LABEL: func @unused_atomic_load
+//       CHECK:   memref.load %{{.*}}[%{{.*}}] atomic monotonic
+func.func @unused_atomic_load(%m: memref<4xi64>, %i: index) {
+  %0 = memref.load %m[%i] atomic monotonic {alignment = 8} : memref<4xi64>
+  return
+}

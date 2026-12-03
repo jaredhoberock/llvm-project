@@ -683,3 +683,14 @@ func.func @cse_pointer_write_does_not_block_non_addressable_read() -> i32 {
   %2 = arith.addi %0, %1 : i32
   return %2 : i32
 }
+
+// -----
+
+// Atomic loads that are monotonic or stronger are not merged.
+// CHECK-LABEL: func @no_cse_atomic_loads
+func.func @no_cse_atomic_loads(%m: memref<4xi64>, %i: index) -> (i64, i64) {
+  // CHECK-COUNT-2: memref.load
+  %0 = memref.load %m[%i] atomic monotonic {alignment = 8} : memref<4xi64>
+  %1 = memref.load %m[%i] atomic monotonic {alignment = 8} : memref<4xi64>
+  return %0, %1 : i64, i64
+}

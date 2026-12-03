@@ -285,6 +285,19 @@ func.func @load_store_alignment(%memref: memref<4xi32>) {
   return
 }
 
+// CHECK-LABEL: func @load_store_atomic
+func.func @load_store_atomic(%memref: memref<4xi64>, %i: index) {
+  // CHECK: memref.load %{{.*}}[%{{.*}}] atomic monotonic {alignment = 8 : i64} : memref<4xi64>
+  %0 = memref.load %memref[%i] atomic monotonic {alignment = 8} : memref<4xi64>
+  // CHECK: memref.load %{{.*}}[%{{.*}}] atomic syncscope("agent") acquire {alignment = 8 : i64} : memref<4xi64>
+  %1 = memref.load %memref[%i] atomic syncscope("agent") acquire {alignment = 8} : memref<4xi64>
+  // CHECK: memref.store %{{.*}}, %{{.*}}[%{{.*}}] atomic unordered {alignment = 8 : i64} : memref<4xi64>
+  memref.store %0, %memref[%i] atomic unordered {alignment = 8} : memref<4xi64>
+  // CHECK: memref.store %{{.*}}, %{{.*}}[%{{.*}}] atomic syncscope("agent") seq_cst {alignment = 8 : i64} : memref<4xi64>
+  memref.store %1, %memref[%i] atomic syncscope("agent") seq_cst {alignment = 8} : memref<4xi64>
+  return
+}
+
 // CHECK-LABEL: func @load_invariant
 func.func @load_invariant(%memref: memref<4xi32>) {
   %c0 = arith.constant 0 : index

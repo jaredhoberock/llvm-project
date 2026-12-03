@@ -53,6 +53,28 @@ static LLVM::GEPNoWrapFlags getLoadStoreNoWrapFlags(MemRefType type) {
   return flags;
 }
 
+/// Returns the LLVM dialect's atomic ordering for a memref access's ordering.
+static LLVM::AtomicOrdering
+convertAtomicOrdering(memref::AtomicOrdering ordering) {
+  switch (ordering) {
+  case memref::AtomicOrdering::not_atomic:
+    return LLVM::AtomicOrdering::not_atomic;
+  case memref::AtomicOrdering::unordered:
+    return LLVM::AtomicOrdering::unordered;
+  case memref::AtomicOrdering::monotonic:
+    return LLVM::AtomicOrdering::monotonic;
+  case memref::AtomicOrdering::acquire:
+    return LLVM::AtomicOrdering::acquire;
+  case memref::AtomicOrdering::release:
+    return LLVM::AtomicOrdering::release;
+  case memref::AtomicOrdering::acq_rel:
+    return LLVM::AtomicOrdering::acq_rel;
+  case memref::AtomicOrdering::seq_cst:
+    return LLVM::AtomicOrdering::seq_cst;
+  }
+  llvm_unreachable("unknown atomic ordering");
+}
+
 namespace {
 
 static bool isStaticStrideOrOffset(int64_t strideOrOffset) {
@@ -982,7 +1004,9 @@ struct LoadOpLowering : public LoadStoreOpLowering<memref::LoadOp> {
     rewriter.replaceOpWithNewOp<LLVM::LoadOp>(
         loadOp, typeConverter->convertType(type.getElementType()), dataPtr,
         loadOp.getAlignment().value_or(0), false, loadOp.getNontemporal(),
-        /*isInvariant=*/loadOp.getInvariant());
+        /*isInvariant=*/loadOp.getInvariant(), /*isInvariantGroup=*/false,
+        convertAtomicOrdering(loadOp.getOrdering()),
+        loadOp.getSyncscope().value_or(""));
     return success();
   }
 };
@@ -1003,9 +1027,11 @@ struct StoreOpLowering : public LoadStoreOpLowering<memref::StoreOp> {
     Value dataPtr = getStridedElementPtr(
         rewriter, op.getLoc(), type, adaptor.getMemref(), adaptor.getIndices(),
         getLoadStoreNoWrapFlags(type));
-    rewriter.replaceOpWithNewOp<LLVM::StoreOp>(op, adaptor.getValue(), dataPtr,
-                                               op.getAlignment().value_or(0),
-                                               false, op.getNontemporal());
+    rewriter.replaceOpWithNewOp<LLVM::StoreOp>(
+        op, adaptor.getValue(), dataPtr, op.getAlignment().value_or(0), false,
+        op.getNontemporal(), /*isInvariantGroup=*/false,
+        convertAtomicOrdering(op.getOrdering()),
+        op.getSyncscope().value_or(""));
     return success();
   }
 };

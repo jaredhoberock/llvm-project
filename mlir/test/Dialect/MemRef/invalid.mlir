@@ -1011,6 +1011,46 @@ func.func @invalid_store_alignment(%memref: memref<4xi32>, %val: i32) {
 
 // -----
 
+func.func @load_atomic_unsupported_type(%memref: memref<4xindex>, %i: index) {
+  // expected-error @below {{'memref.load' op unsupported type 'index' for atomic access}}
+  %val = memref.load %memref[%i] atomic monotonic {alignment = 8} : memref<4xindex>
+  return
+}
+
+// -----
+
+func.func @load_atomic_unsupported_ordering(%memref: memref<4xi32>, %i: index) {
+  // expected-error @below {{'memref.load' op unsupported ordering 'release'}}
+  %val = memref.load %memref[%i] atomic release {alignment = 4} : memref<4xi32>
+  return
+}
+
+// -----
+
+func.func @store_atomic_unsupported_ordering(%memref: memref<4xi32>, %val: i32, %i: index) {
+  // expected-error @below {{'memref.store' op unsupported ordering 'acquire'}}
+  memref.store %val, %memref[%i] atomic acquire {alignment = 4} : memref<4xi32>
+  return
+}
+
+// -----
+
+func.func @store_atomic_without_alignment(%memref: memref<4xi32>, %val: i32, %i: index) {
+  // expected-error @below {{'memref.store' op expected alignment for atomic access}}
+  memref.store %val, %memref[%i] atomic monotonic : memref<4xi32>
+  return
+}
+
+// -----
+
+func.func @load_syncscope_without_ordering(%memref: memref<4xi32>, %i: index) {
+  // expected-error @below {{'memref.load' op expected syncscope to be null for non-atomic access}}
+  %val = "memref.load"(%memref, %i) <{syncscope = "agent"}> : (memref<4xi32>, index) -> i32
+  return
+}
+
+// -----
+
 func.func @invalid_alloc_alignment() {
   // expected-error @below {{'memref.alloc' op attribute 'alignment' failed to satisfy constraint: 64-bit signless integer attribute whose value is positive and whose value is a power of two > 0}}
   %0 = memref.alloc() {alignment = 3} : memref<4xf32>

@@ -612,12 +612,11 @@ public:
     for (auto [inputDim, outputDim] : *dimMapping)
       rcInputIdxs[inputDim] = oldIdxs[outputDim];
 
-    auto rcInput = rc.getSource();
-    // If the only user of rc is the current Op (which is about to be erased),
-    // we can safely erase it.
-    if (rc.getResult().hasOneUse())
+    // Update the load in place so that it keeps its attributes, such as its
+    // atomic ordering.
+    op.updateMemrefAndIndices(rewriter, rc.getSource(), rcInputIdxs);
+    if (rc.getResult().use_empty())
       rewriter.eraseOp(rc);
-    rewriter.replaceOpWithNewOp<memref::LoadOp>(op, rcInput, rcInputIdxs);
     return success();
   }
 };

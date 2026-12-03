@@ -1266,6 +1266,7 @@ def LoadOp : MemRef_Op<"load",
       MemRefsNormalizable,
       DeclareOpInterfaceMethods<AlignmentAttrOpInterface>,
       DeclareOpInterfaceMethods<MemorySpaceCastConsumerOpInterface>,
+      DeclareOpInterfaceMethods<MemoryEffectsOpInterface>,
       DeclareOpInterfaceMethods<PromotableMemOpInterface>,
       DeclareOpInterfaceMethods<DestructurableAccessorOpInterface>,
       DeclareOpInterfaceMethods<IndexedAccessOpInterface, ["getAccessedMemref"]>]> {
@@ -1303,19 +1304,32 @@ def LoadOp : MemRef_Op<"load",
     memory at an address aligned to this boundary. Violations may lead to
     architecture-specific faults or performance penalties.
     A value of 0 indicates no specific alignment requirement.
+
+    An `atomic` load carries an ordering and an optional `syncscope`, as the
+    [LLVM load instruction](https://llvm.org/docs/LangRef.html#load-instruction)
+    does. An atomic load requires an integer or float element whose bit width
+    is a power of two of at least 8, and an explicit alignment; it does not
+    take the `release` or `acq_rel` ordering. A load with an ordering of
+    `monotonic` or stronger may synchronize with other threads, so it is
+    treated as reading and writing unknown memory.
+
     Example:
 
     ```mlir
     %0 = memref.load %A[%a, %b] : memref<8x?xi32, #layout, memspace0>
+    %1 = memref.load %B[%a] atomic syncscope("agent") acquire
+        {alignment = 4 : i64} : memref<?xi32>
     ```
   }];
 
-  let arguments = (ins Arg<AnyMemRef, "the reference to load from",
-                           [MemRead]>:$memref,
+  let arguments = (ins Arg<AnyMemRef, "the reference to load from">:$memref,
                        Variadic<Index>:$indices,
                        DefaultValuedOptionalAttr<BoolAttr, "false">:$nontemporal,
                        OptionalAttr<IntValidAlignment<I64Attr>>:$alignment,
-                       DefaultValuedOptionalAttr<BoolAttr, "false">:$invariant);
+                       DefaultValuedOptionalAttr<BoolAttr, "false">:$invariant,
+                       DefaultValuedAttr<MemRef_AtomicOrdering,
+                         "AtomicOrdering::not_atomic">:$ordering,
+                       OptionalAttr<StrAttr>:$syncscope);
 
   let builders = [
     OpBuilder<(ins "Value":$memref,
@@ -1324,7 +1338,9 @@ def LoadOp : MemRef_Op<"load",
                    CArg<"llvm::MaybeAlign", "llvm::MaybeAlign()">:$alignment), [{
       return build($_builder, $_state, memref, indices, nontemporal,
                    alignment ? $_builder.getI64IntegerAttr(alignment->value()) :
-                               nullptr);
+                               nullptr,
+                   /*invariant=*/false, AtomicOrdering::not_atomic,
+                   /*syncscope=*/nullptr);
     }]>,
     OpBuilder<(ins "Type":$resultType,
                    "Value":$memref,
@@ -1333,7 +1349,9 @@ def LoadOp : MemRef_Op<"load",
                    CArg<"llvm::MaybeAlign", "llvm::MaybeAlign()">:$alignment), [{
       return build($_builder, $_state, resultType, memref, indices, nontemporal,
                    alignment ? $_builder.getI64IntegerAttr(alignment->value()) :
-                               nullptr);
+                               nullptr,
+                   /*invariant=*/false, AtomicOrdering::not_atomic,
+                   /*syncscope=*/nullptr);
     }]>,
     OpBuilder<(ins "TypeRange":$resultTypes,
                    "Value":$memref,
@@ -1342,7 +1360,9 @@ def LoadOp : MemRef_Op<"load",
                    CArg<"llvm::MaybeAlign", "llvm::MaybeAlign()">:$alignment), [{
       return build($_builder, $_state, resultTypes, memref, indices, nontemporal,
                    alignment ? $_builder.getI64IntegerAttr(alignment->value()) :
-                               nullptr);
+                               nullptr,
+                   /*invariant=*/false, AtomicOrdering::not_atomic,
+                   /*syncscope=*/nullptr);
     }]>
   ];
 
@@ -1357,8 +1377,13 @@ def LoadOp : MemRef_Op<"load",
   }];
 
   let hasFolder = 1;
+  let hasVerifier = 1;
 
-  let assemblyFormat = "$memref `[` $indices `]` attr-dict `:` type($memref)";
+  let assemblyFormat = [{
+    $memref `[` $indices `]`
+    (`atomic` (`syncscope` `(` $syncscope^ `)`)? $ordering^)?
+    attr-dict `:` type($memref)
+  }];
 }
 
 //===----------------------------------------------------------------------===//
@@ -2050,6 +2075,7 @@ def MemRef_StoreOp : MemRef_Op<"store",
       MemRefsNormalizable,
       DeclareOpInterfaceMethods<AlignmentAttrOpInterface>,
       DeclareOpInterfaceMethods<MemorySpaceCastConsumerOpInterface>,
+      DeclareOpInterfaceMethods<MemoryEffectsOpInterface>,
       DeclareOpInterfaceMethods<PromotableMemOpInterface>,
       DeclareOpInterfaceMethods<DestructurableAccessorOpInterface>,
       DeclareOpInterfaceMethods<IndexedAccessOpInterface, ["getAccessedMemref"]>]> {
@@ -2078,19 +2104,32 @@ def MemRef_StoreOp : MemRef_Op<"store",
     memory at an address aligned to this boundary. Violations may lead to
     architecture-specific faults or performance penalties.
     A value of 0 indicates no specific alignment requirement.
+
+    An `atomic` store carries an ordering and an optional `syncscope`, as the
+    [LLVM store instruction](https://llvm.org/docs/LangRef.html#store-instruction)
+    does. An atomic store requires an integer or float element whose bit width
+    is a power of two of at least 8, and an explicit alignment; it does not
+    take the `acquire` or `acq_rel` ordering. A store with an ordering of
+    `monotonic` or stronger may synchronize with other threads, so it is
+    treated as reading and writing unknown memory.
+
     Example:
 
     ```mlir
     memref.store %val, %A[%a, %b] : memref<8x?xi32, #layout, memspace0>
+    memref.store %val, %B[%a] atomic syncscope("agent") release
+        {alignment = 4 : i64} : memref<?xi32>
     ```
   }];
 
   let arguments = (ins AnyType:$value,
-                       Arg<AnyMemRef, "the reference to store to",
-                           [MemWrite]>:$memref,
+                       Arg<AnyMemRef, "the reference to store to">:$memref,
                        Variadic<Index>:$indices,
                        DefaultValuedOptionalAttr<BoolAttr, "false">:$nontemporal,
-                       OptionalAttr<IntValidAlignment<I64Attr>>:$alignment);
+                       OptionalAttr<IntValidAlignment<I64Attr>>:$alignment,
+                       DefaultValuedAttr<MemRef_AtomicOrdering,
+                         "AtomicOrdering::not_atomic">:$ordering,
+                       OptionalAttr<StrAttr>:$syncscope);
 
   let builders = [
     OpBuilder<(ins "Value":$valueToStore,
@@ -2100,7 +2139,8 @@ def MemRef_StoreOp : MemRef_Op<"store",
                    CArg<"llvm::MaybeAlign", "llvm::MaybeAlign()">:$alignment), [{
       return build($_builder, $_state, valueToStore, memref, indices, nontemporal,
                    alignment ? $_builder.getI64IntegerAttr(alignment->value()) :
-                               nullptr);
+                               nullptr,
+                   AtomicOrdering::not_atomic, /*syncscope=*/nullptr);
     }]>,
     OpBuilder<(ins "Value":$valueToStore, "Value":$memref), [{
       $_state.addOperands(valueToStore);
@@ -2119,9 +2159,12 @@ def MemRef_StoreOp : MemRef_Op<"store",
   }];
 
   let hasFolder = 1;
+  let hasVerifier = 1;
 
   let assemblyFormat = [{
-    $value `,` $memref `[` $indices `]` attr-dict `:` type($memref)
+    $value `,` $memref `[` $indices `]`
+    (`atomic` (`syncscope` `(` $syncscope^ `)`)? $ordering^)?
+    attr-dict `:` type($memref)
   }];
 }
 

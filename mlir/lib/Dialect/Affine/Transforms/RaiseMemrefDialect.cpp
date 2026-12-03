@@ -153,9 +153,11 @@ struct RaiseMemrefDialect
     SmallVector<Value> mapArgs;
     op->walk([&](Operation *op) {
       rewriter.setInsertionPoint(op);
+      // An affine access has no atomic ordering, so an atomic access stays.
       if (auto store = llvm::dyn_cast_or_null<memref::StoreOp>(op)) {
 
-        if (succeeded(computeAffineMapAndArgs(ctx, store.getIndices(), map,
+        if (store.getOrdering() == memref::AtomicOrdering::not_atomic &&
+            succeeded(computeAffineMapAndArgs(ctx, store.getIndices(), map,
                                               mapArgs))) {
           rewriter.replaceOpWithNewOp<AffineStoreOp>(
               op, store.getValueToStore(), store.getMemRef(), map, mapArgs);
@@ -166,7 +168,8 @@ struct RaiseMemrefDialect
                    << "[affine] Cannot raise memref op: " << op << "\n");
 
       } else if (auto load = llvm::dyn_cast_or_null<memref::LoadOp>(op)) {
-        if (succeeded(computeAffineMapAndArgs(ctx, load.getIndices(), map,
+        if (load.getOrdering() == memref::AtomicOrdering::not_atomic &&
+            succeeded(computeAffineMapAndArgs(ctx, load.getIndices(), map,
                                               mapArgs))) {
           rewriter.replaceOpWithNewOp<AffineLoadOp>(op, load.getMemRef(), map,
                                                     mapArgs);

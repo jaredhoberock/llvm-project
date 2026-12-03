@@ -701,6 +701,9 @@ calculateMemoryRequirements(Value accessedPtr, LoadOrStoreOp loadOrStoreOp) {
 LogicalResult
 IntLoadOpPattern::matchAndRewrite(memref::LoadOp loadOp, OpAdaptor adaptor,
                                   ConversionPatternRewriter &rewriter) const {
+  if (loadOp.getOrdering() != memref::AtomicOrdering::not_atomic)
+    return rewriter.notifyMatchFailure(loadOp,
+                                       "atomic loads are not supported");
   auto loc = loadOp.getLoc();
   auto memrefType = cast<MemRefType>(loadOp.getMemref().getType());
   if (!memrefType.getElementType().isSignlessInteger())
@@ -816,6 +819,9 @@ IntLoadOpPattern::matchAndRewrite(memref::LoadOp loadOp, OpAdaptor adaptor,
 LogicalResult
 LoadOpPattern::matchAndRewrite(memref::LoadOp loadOp, OpAdaptor adaptor,
                                ConversionPatternRewriter &rewriter) const {
+  if (loadOp.getOrdering() != memref::AtomicOrdering::not_atomic)
+    return rewriter.notifyMatchFailure(loadOp,
+                                       "atomic loads are not supported");
   auto memrefType = cast<MemRefType>(loadOp.getMemref().getType());
   if (memrefType.getElementType().isSignlessInteger())
     return failure();
@@ -881,6 +887,9 @@ extractLoadCoordsForComposite(memref::LoadOp loadOp, OpAdaptor adaptor,
 LogicalResult
 ImageLoadOpPattern::matchAndRewrite(memref::LoadOp loadOp, OpAdaptor adaptor,
                                     ConversionPatternRewriter &rewriter) const {
+  if (loadOp.getOrdering() != memref::AtomicOrdering::not_atomic)
+    return rewriter.notifyMatchFailure(loadOp,
+                                       "atomic loads are not supported");
   auto memrefType = cast<MemRefType>(loadOp.getMemref().getType());
 
   auto memorySpaceAttr =
@@ -966,6 +975,9 @@ ImageLoadOpPattern::matchAndRewrite(memref::LoadOp loadOp, OpAdaptor adaptor,
 LogicalResult
 IntStoreOpPattern::matchAndRewrite(memref::StoreOp storeOp, OpAdaptor adaptor,
                                    ConversionPatternRewriter &rewriter) const {
+  if (storeOp.getOrdering() != memref::AtomicOrdering::not_atomic)
+    return rewriter.notifyMatchFailure(storeOp,
+                                       "atomic stores are not supported");
   auto memrefType = cast<MemRefType>(storeOp.getMemref().getType());
   if (!memrefType.getElementType().isSignlessInteger())
     return rewriter.notifyMatchFailure(storeOp,
@@ -1150,6 +1162,9 @@ LogicalResult MemorySpaceCastOpPattern::matchAndRewrite(
 LogicalResult
 StoreOpPattern::matchAndRewrite(memref::StoreOp storeOp, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rewriter) const {
+  if (storeOp.getOrdering() != memref::AtomicOrdering::not_atomic)
+    return rewriter.notifyMatchFailure(storeOp,
+                                       "atomic stores are not supported");
   auto memrefType = cast<MemRefType>(storeOp.getMemref().getType());
   if (memrefType.getElementType().isSignlessInteger())
     return rewriter.notifyMatchFailure(storeOp, "signless int");

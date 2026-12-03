@@ -559,3 +559,41 @@ func.func @add_dense(%arga: tensor<32x64xf64, #SparseMatrix>,
   } -> tensor<33x64xf64>
   return %0 : tensor<33x64xf64>
 }
+
+// -----
+
+// An atomic load or store is not vectorized.
+//
+// CHECK-VEC16-LABEL: func.func @atomic_load_store
+// CHECK-VEC16:         scf.for
+// CHECK-VEC16:           memref.load %{{.*}} atomic seq_cst
+// CHECK-VEC16:           memref.store %{{.*}}, %{{.*}}[%{{.*}}] {alignment = 8 : i64}
+// CHECK-VEC16:         scf.for
+// CHECK-VEC16:           memref.load %{{.*}}[%{{.*}}] {alignment = 8 : i64}
+// CHECK-VEC16:           memref.store %{{.*}} atomic seq_cst
+// CHECK-VEC16:         scf.for
+// CHECK-VEC16:           memref.load %{{.*}} atomic seq_cst
+// CHECK-VEC16:           arith.index_cast
+// CHECK-VEC16:           memref.load %{{.*}}[%{{.*}}] {alignment = 8 : i64}
+// CHECK-VEC16-NOT:     vector.
+// CHECK-VEC16:         return
+//
+func.func @atomic_load_store(%a: memref<?xi64>, %b: memref<?xi64>, %n: index) {
+  %c0 = arith.constant 0 : index
+  %c1 = arith.constant 1 : index
+  scf.for %i = %c0 to %n step %c1 {
+    %0 = memref.load %b[%i] atomic seq_cst {alignment = 8} : memref<?xi64>
+    memref.store %0, %a[%i] {alignment = 8} : memref<?xi64>
+  } {"Emitted from" = "linalg.generic"}
+  scf.for %i = %c0 to %n step %c1 {
+    %0 = memref.load %b[%i] {alignment = 8} : memref<?xi64>
+    memref.store %0, %a[%i] atomic seq_cst {alignment = 8} : memref<?xi64>
+  } {"Emitted from" = "linalg.generic"}
+  scf.for %i = %c0 to %n step %c1 {
+    %0 = memref.load %b[%i] atomic seq_cst {alignment = 8} : memref<?xi64>
+    %1 = arith.index_cast %0 : i64 to index
+    %2 = memref.load %b[%1] {alignment = 8} : memref<?xi64>
+    memref.store %2, %a[%i] {alignment = 8} : memref<?xi64>
+  } {"Emitted from" = "linalg.generic"}
+  return
+}

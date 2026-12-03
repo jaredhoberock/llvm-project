@@ -142,7 +142,7 @@ struct FlattenLoad : public OpRewritePattern<memref::LoadOp> {
 
     Location loc = op.getLoc();
     Value flatMemref = getFlatMemref(rewriter, loc, memref, op.getIndices());
-    rewriter.replaceOpWithNewOp<memref::LoadOp>(op, flatMemref);
+    op.updateMemrefAndIndices(rewriter, flatMemref, {});
     return success();
   }
 };
@@ -164,8 +164,7 @@ struct FlattenStore : public OpRewritePattern<memref::StoreOp> {
 
     Location loc = op.getLoc();
     Value flatMemref = getFlatMemref(rewriter, loc, memref, op.getIndices());
-    Value value = op.getValue();
-    rewriter.replaceOpWithNewOp<memref::StoreOp>(op, value, flatMemref);
+    op.updateMemrefAndIndices(rewriter, flatMemref, {});
     return success();
   }
 };

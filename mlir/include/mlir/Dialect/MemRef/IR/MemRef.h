@@ -86,6 +86,8 @@ Value createCanonicalRankReducingSubViewOp(OpBuilder &b, Location loc,
 
 #include "mlir/Dialect/MemRef/IR/MemRefOpsDialect.h.inc"
 
+#include "mlir/Dialect/MemRef/IR/MemRefEnums.h.inc"
+
 //===----------------------------------------------------------------------===//
 // MemRef Dialect Operations
 //===----------------------------------------------------------------------===//

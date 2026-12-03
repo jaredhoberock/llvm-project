@@ -615,6 +615,20 @@ func.func private @expand_scalar(%src : memref<1xi64>) {
   return
 }
 
+// CHECK-LABEL: func.func private @expand_scalar_atomic(
+// CHECK-SAME:    %[[SRC:.*]]: memref<1xi64>) {
+func.func private @expand_scalar_atomic(%src : memref<1xi64>) {
+  // CHECK:       %[[IDX:.*]] = arith.constant 0 : index
+  %idx = arith.constant 0 : index
+  // CHECK-NOT:   memref.reinterpret_cast
+  %reinterpret_cast = memref.reinterpret_cast %src
+    to offset: [0], sizes: [1, 1, 1], strides: [1, 1, 1]
+    : memref<1xi64> to memref<1x1x1xi64>
+  // CHECK:       memref.load %[[SRC]][%[[IDX]]] atomic syncscope("agent") acquire {alignment = 8 : i64} : memref<1xi64>
+  %0 = memref.load %reinterpret_cast[%idx, %idx, %idx] atomic syncscope("agent") acquire {alignment = 8} : memref<1x1x1xi64>
+  return
+}
+
 // CHECK-LABEL: func.func private @collapse_scalar(
 // CHECK-SAME:    %[[SRC:.*]]: memref<1x1x1xi64>) {
 func.func private @collapse_scalar(%src : memref<1x1x1xi64>) {
