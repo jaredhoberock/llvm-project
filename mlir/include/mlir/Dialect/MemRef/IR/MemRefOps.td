@@ -2568,6 +2568,7 @@ def MemRef_ViewOp : MemRef_Op<"view", [
 
 def AtomicRMWOp : MemRef_Op<"atomic_rmw", [
       DeclareOpInterfaceMethods<MemorySpaceCastConsumerOpInterface>,
+      DeclareOpInterfaceMethods<MemoryEffectsOpInterface>,
       AllTypesMatch<["value", "result"]>,
       TypesMatchWith<"value type matches element type of memref",
                      "memref", "value",
@@ -2582,25 +2583,45 @@ def AtomicRMWOp : MemRef_Op<"atomic_rmw", [
     applied during the modification. The memref operand represents the buffer
     that the read and write will be performed against, as accessed by the
     specified indices. The arity of the indices is the rank of the memref. The
-    result represents the latest value that was stored.
+    result is the value the element held before the operation.
+
+    The operation carries an ordering, `acq_rel` by default, and an optional
+    `syncscope`, as the
+    [LLVM atomicrmw instruction](https://llvm.org/docs/LangRef.html#atomicrmw-instruction)
+    does. The ordering is `monotonic` or stronger, so the operation is treated
+    as reading and writing unknown memory.
 
     Example:
 
     ```mlir
     %x = memref.atomic_rmw "addf" %value, %I[%i] : (f32, memref<10xf32>) -> f32
+    %y = memref.atomic_rmw ori %bits, %J[%i] syncscope("agent") monotonic
+        : (i64, memref<10xi64>) -> i64
     ```
   }];
 
   let arguments = (ins
       AtomicRMWKindAttr:$kind,
       AnyTypeOf<[AnySignlessInteger, AnyFloat]>:$value,
-      Arg<MemRefOf<[AnySignlessInteger, AnyFloat]>, "the reference to read from and write to", [MemRead, MemWrite]>:$memref,
-      Variadic<Index>:$indices);
+      Arg<MemRefOf<[AnySignlessInteger, AnyFloat]>, "the reference to read from and write to">:$memref,
+      Variadic<Index>:$indices,
+      DefaultValuedAttr<MemRef_AtomicOrdering,
+        "AtomicOrdering::acq_rel">:$ordering,
+      OptionalAttr<StrAttr>:$syncscope);
   let results = (outs AnyTypeOf<[AnySignlessInteger, AnyFloat]>:$result);
 
+  let builders = [
+    OpBuilder<(ins "arith::AtomicRMWKind":$kind, "Value":$value,
+                   "Value":$memref, "ValueRange":$indices), [{
+      build($_builder, $_state, kind, value, memref, indices,
+            AtomicOrdering::acq_rel, /*syncscope=*/nullptr);
+    }]>
+  ];
+
   let assemblyFormat = [{
-    $kind $value `,` $memref `[` $indices `]` attr-dict `:` `(` type($value) `,`
-    type($memref) `)` `->` type($result)
+    $kind $value `,` $memref `[` $indices `]`
+    (`syncscope` `(` $syncscope^ `)`)? ($ordering^)?
+    attr-dict `:` `(` type($value) `,` type($memref) `)` `->` type($result)
   }];
 
   let extraClassDeclaration = [{

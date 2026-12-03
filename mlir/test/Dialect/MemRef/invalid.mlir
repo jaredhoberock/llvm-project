@@ -1100,6 +1100,22 @@ func.func @atomic_rmw_idxs_rank_mismatch(%I: memref<16x10xf32>, %i : index, %val
 
 // -----
 
+func.func @atomic_rmw_not_atomic(%I: memref<10xi32>, %i : index, %val : i32) {
+  // expected-error@+1 {{'memref.atomic_rmw' op unsupported ordering 'not_atomic'}}
+  %x = memref.atomic_rmw addi %val, %I[%i] not_atomic : (i32, memref<10xi32>) -> i32
+  return
+}
+
+// -----
+
+func.func @atomic_rmw_unordered(%I: memref<10xi32>, %i : index, %val : i32) {
+  // expected-error@+1 {{'memref.atomic_rmw' op unsupported ordering 'unordered'}}
+  %x = memref.atomic_rmw addi %val, %I[%i] unordered : (i32, memref<10xi32>) -> i32
+  return
+}
+
+// -----
+
 func.func @atomic_rmw_expects_float(%I: memref<16x10xi32>, %i : index, %val : i32) {
   // expected-error@+1 {{expects a floating-point type}}
   %x = memref.atomic_rmw addf %val, %I[%i, %i] : (i32, memref<16x10xi32>) -> i32

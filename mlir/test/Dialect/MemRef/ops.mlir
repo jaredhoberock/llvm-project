@@ -601,6 +601,17 @@ func.func @atomic_rmw(%I: memref<10xf32>, %val: f32, %i : index) {
   return
 }
 
+// CHECK-LABEL: func @atomic_rmw_ordering
+func.func @atomic_rmw_ordering(%I: memref<10xi64>, %val: i64, %i : index) {
+  // CHECK: memref.atomic_rmw ori %{{.*}}, %{{.*}}[%{{.*}}] monotonic : (i64, memref<10xi64>) -> i64
+  %0 = memref.atomic_rmw ori %val, %I[%i] monotonic : (i64, memref<10xi64>) -> i64
+  // CHECK: memref.atomic_rmw ori %{{.*}}, %{{.*}}[%{{.*}}] syncscope("agent") seq_cst : (i64, memref<10xi64>) -> i64
+  %1 = memref.atomic_rmw ori %val, %I[%i] syncscope("agent") seq_cst : (i64, memref<10xi64>) -> i64
+  // CHECK: memref.atomic_rmw ori %{{.*}}, %{{.*}}[%{{.*}}] syncscope("agent") : (i64, memref<10xi64>) -> i64
+  %2 = memref.atomic_rmw ori %val, %I[%i] syncscope("agent") acq_rel : (i64, memref<10xi64>) -> i64
+  return
+}
+
 // CHECK-LABEL: func @generic_atomic_rmw
 // CHECK-SAME: ([[BUF:%.*]]: memref<1x2xf32>, [[I:%.*]]: index, [[J:%.*]]: index)
 func.func @generic_atomic_rmw(%I: memref<1x2xf32>, %i : index, %j : index) {

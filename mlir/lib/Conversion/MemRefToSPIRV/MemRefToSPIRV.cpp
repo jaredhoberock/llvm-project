@@ -454,6 +454,12 @@ LogicalResult
 AtomicRMWOpPattern::matchAndRewrite(memref::AtomicRMWOp atomicOp,
                                     OpAdaptor adaptor,
                                     ConversionPatternRewriter &rewriter) const {
+  // The SPIR-V operation's scope and semantics follow from the memory space,
+  // which matches the default ordering and no syncscope.
+  if (atomicOp.getOrdering() != memref::AtomicOrdering::acq_rel ||
+      atomicOp.getSyncscope())
+    return rewriter.notifyMatchFailure(atomicOp,
+                                       "unsupported ordering or syncscope");
   auto memrefType = cast<MemRefType>(atomicOp.getMemref().getType());
   std::optional<spirv::Scope> scope = getAtomicOpScope(memrefType);
   if (!scope)
