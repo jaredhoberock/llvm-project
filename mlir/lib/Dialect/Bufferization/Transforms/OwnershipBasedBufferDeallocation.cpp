@@ -47,8 +47,6 @@ static Value buildBoolValue(OpBuilder &builder, Location loc, bool value) {
   return arith::ConstantOp::create(builder, loc, builder.getBoolAttr(value));
 }
 
-static bool isMemref(Value v) { return isa<BaseMemRefType>(v.getType()); }
-
 /// Return "true" if the given op is guaranteed to have neither "Allocate" nor
 /// "Free" side effects.
 static bool hasNeitherAllocateNorFreeSideEffect(Operation *op) {
@@ -56,15 +54,20 @@ static bool hasNeitherAllocateNorFreeSideEffect(Operation *op) {
          !mightHaveEffect<MemoryEffects::Free>(op);
 }
 
+/// Return a predicate that is "true" for the buffers of the given state.
+static auto isBuffer(const DeallocationState &state) {
+  return [&state](Value v) { return state.isBuffer(v); };
+}
+
 /// Return "true" if the given op has buffer semantics. I.e., it has buffer
 /// operands, buffer results and/or buffer region entry block arguments.
-static bool hasBufferSemantics(Operation *op) {
-  if (llvm::any_of(op->getOperands(), isMemref) ||
-      llvm::any_of(op->getResults(), isMemref))
+static bool hasBufferSemantics(Operation *op, const DeallocationState &state) {
+  if (llvm::any_of(op->getOperands(), isBuffer(state)) ||
+      llvm::any_of(op->getResults(), isBuffer(state)))
     return true;
   for (Region &region : op->getRegions())
     if (!region.empty())
-      if (llvm::any_of(region.front().getArguments(), isMemref))
+      if (llvm::any_of(region.front().getArguments(), isBuffer(state)))
         return true;
   return false;
 }
@@ -434,7 +437,7 @@ private:
   /// (3) Checks that terminators with more than one successor except
   /// `cf.cond_br` are not present and that either BranchOpInterface or
   /// RegionBranchTerminatorOpInterface is implemented.
-  static LogicalResult verifyOperationPreconditions(Operation *op);
+  LogicalResult verifyOperationPreconditions(Operation *op);
 
   /// When the 'private-function-dynamic-ownership' pass option is enabled,
   /// additional `i1` return values are added for each MemRef result in the
@@ -497,7 +500,7 @@ BufferDeallocation::verifyFunctionPreconditions(FunctionOpInterface op) {
 LogicalResult BufferDeallocation::verifyOperationPreconditions(Operation *op) {
   // We do not care about ops that do not operate on buffers and have no
   // Allocate/Free side effect.
-  if (!hasBufferSemantics(op) && hasNeitherAllocateNorFreeSideEffect(op))
+  if (!hasBufferSemantics(op, state) && hasNeitherAllocateNorFreeSideEffect(op))
     return success();
 
   // (1) The pass does not work properly when deallocations are already present.
@@ -636,7 +639,7 @@ LogicalResult BufferDeallocation::deallocate(Block *block) {
 
   for (unsigned i = 0, e = block->getNumArguments(); i < e; ++i) {
     BlockArgument arg = block->getArgument(i);
-    if (!isMemref(arg))
+    if (!state.isBuffer(arg))
       continue;
 
     // Adhere to function boundary ABI: no ownership of function argument
@@ -723,7 +726,7 @@ BufferDeallocation::handleInterface(RegionBranchOpInterface op) {
   assert(!regions.empty() && "Must have at least one successor region");
   SmallVector<Value> entryOperands(
       op.getEntrySuccessorOperands(regions.front()));
-  unsigned numMemrefOperands = llvm::count_if(entryOperands, isMemref);
+  unsigned numMemrefOperands = llvm::count_if(entryOperands, isBuffer(state));
 
   // No ownership is acquired for any MemRefs that are passed to the region from
   // the outside.
@@ -732,11 +735,12 @@ BufferDeallocation::handleInterface(RegionBranchOpInterface op) {
                      Repeated<Value>(numMemrefOperands, falseVal));
 
   int counter = op->getNumResults();
-  unsigned numMemrefResults = llvm::count_if(op->getResults(), isMemref);
+  unsigned numMemrefResults = llvm::count_if(op->getResults(), isBuffer(state));
   SmallVector<Type> ownershipResults(numMemrefResults, builder.getI1Type());
   RegionBranchOpInterface newOp = appendOpResults(op, ownershipResults);
 
-  for (auto result : llvm::make_filter_range(newOp->getResults(), isMemref)) {
+  for (auto result :
+       llvm::make_filter_range(newOp->getResults(), isBuffer(state))) {
     state.updateOwnership(result, newOp->getResult(counter++));
     state.addMemrefToDeallocate(result, newOp->getBlock());
   }
@@ -819,7 +823,8 @@ BufferDeallocation::handleInterface(BranchOpInterface op) {
     state.updateOwnership(retained, ownership, block);
   }
 
-  unsigned numAdditionalReturns = llvm::count_if(forwardedOperands, isMemref);
+  unsigned numAdditionalReturns =
+      llvm::count_if(forwardedOperands, isBuffer(state));
   SmallVector<Value> newOperands(forwardedOperands);
   auto additionalConditions =
       deallocOp.getUpdatedConditions().take_front(numAdditionalReturns);
@@ -846,12 +851,13 @@ FailureOr<Operation *> BufferDeallocation::handleInterface(CallOpInterface op) {
   // each MemRef result to dynamically pass the current ownership indicator
   // rather than adhering to the function boundary ABI.
   if (options.privateFuncDynamicOwnership && isPrivate) {
-    unsigned numMemrefs = llvm::count_if(op->getResults(), isMemref);
+    unsigned numMemrefs = llvm::count_if(op->getResults(), isBuffer(state));
     SmallVector<Type> ownershipTypesToAppend(numMemrefs, builder.getI1Type());
     unsigned ownershipCounter = op->getNumResults();
     op = appendOpResults(op, ownershipTypesToAppend);
 
-    for (auto result : llvm::make_filter_range(op->getResults(), isMemref)) {
+    for (auto result :
+         llvm::make_filter_range(op->getResults(), isBuffer(state))) {
       state.updateOwnership(result, op->getResult(ownershipCounter++));
       state.addMemrefToDeallocate(result, result.getParentBlock());
     }
@@ -863,7 +869,8 @@ FailureOr<Operation *> BufferDeallocation::handleInterface(CallOpInterface op) {
   // of all MemRefs returned by the function. Thus we set ownership to constant
   // 'true' and remember to deallocate it.
   Value trueVal = buildBoolValue(builder, op.getLoc(), true);
-  for (auto result : llvm::make_filter_range(op->getResults(), isMemref)) {
+  for (auto result :
+       llvm::make_filter_range(op->getResults(), isBuffer(state))) {
     state.updateOwnership(result, trueVal);
     state.addMemrefToDeallocate(result, result.getParentBlock());
   }
@@ -876,7 +883,8 @@ BufferDeallocation::handleInterface(MemoryEffectOpInterface op) {
   auto *block = op->getBlock();
   OpBuilder builder = OpBuilder::atBlockBegin(block);
 
-  for (auto operand : llvm::make_filter_range(op->getOperands(), isMemref)) {
+  for (auto operand :
+       llvm::make_filter_range(op->getOperands(), isBuffer(state))) {
     if (op.getEffectOnValue<MemoryEffects::Free>(operand).has_value()) {
       // The bufferization.manual_deallocation attribute can be attached to ops
       // with an allocation and/or deallocation side effect. It indicates that
@@ -886,7 +894,7 @@ BufferDeallocation::handleInterface(MemoryEffectOpInterface op) {
       // they can be safely ignored by the buffer deallocation pass.
       if (!op->hasDiscardableAttr(BufferizationDialect::kManualDeallocation))
         return op->emitError(
-            "memory free side-effect on MemRef value not supported!");
+            "memory free side-effect on buffer not supported!");
 
       // Buffers that were allocated under "manual deallocation" may be
       // manually deallocated. We insert a runtime assertion to cover certain
@@ -905,7 +913,7 @@ BufferDeallocation::handleInterface(MemoryEffectOpInterface op) {
     }
   }
 
-  for (auto res : llvm::make_filter_range(op->getResults(), isMemref)) {
+  for (auto res : llvm::make_filter_range(op->getResults(), isBuffer(state))) {
     auto allocEffect = op.getEffectOnValue<MemoryEffects::Allocate>(res);
     if (allocEffect.has_value()) {
       if (isa<SideEffects::AutomaticAllocationScopeResource>(
@@ -952,7 +960,7 @@ BufferDeallocation::handleInterface(RegionBranchTerminatorOpInterface op) {
       isFunctionWithoutDynamicOwnership(op->getParentOp());
   if (funcWithoutDynamicOwnership) {
     for (OpOperand &val : op->getOpOperands()) {
-      if (!isMemref(val.get()))
+      if (!state.isBuffer(val.get()))
         continue;
 
       FailureOr<Value> ownedMemref = materializeMemrefWithGuaranteedOwnership(
@@ -994,7 +1002,7 @@ bool BufferDeallocation::isFunctionWithoutDynamicOwnership(Operation *op) {
 
 void BufferDeallocation::populateRemainingOwnerships(Operation *op) {
   for (auto res : op->getResults()) {
-    if (!isMemref(res))
+    if (!state.isBuffer(res))
       continue;
     if (!state.getOwnership(res, op->getBlock()).isUninitialized())
       continue;
@@ -1003,7 +1011,7 @@ void BufferDeallocation::populateRemainingOwnerships(Operation *op) {
     // an ownership during `handleInterface`. Assume the result may alias with
     // any memref operand and thus combine all their ownerships.
     for (auto operand : op->getOperands()) {
-      if (!isMemref(operand))
+      if (!state.isBuffer(operand))
         continue;
 
       state.updateOwnership(
