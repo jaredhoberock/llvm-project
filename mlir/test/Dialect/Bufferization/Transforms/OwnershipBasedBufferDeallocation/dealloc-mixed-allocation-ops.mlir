@@ -44,7 +44,8 @@ func.func @mixed_allocation_ops(%c: i1) -> f32 {
 }
 
 // A `bufferization.clone` in the input is not owned by either run: the
-// returned clone is copied and is never deallocated.
+// returned clone is copied by the run's own allocation operation and is never
+// deallocated.
 
 // MEMREF-LABEL: func @clone_in_input
 //  MEMREF-SAME: (%[[ARG:.*]]: memref<4xf32>)
@@ -55,7 +56,8 @@ func.func @mixed_allocation_ops(%c: i1) -> f32 {
 // TEST-LABEL: func @clone_in_input
 //  TEST-SAME: (%[[ARG:.*]]: memref<4xf32>)
 //  TEST-NEXT:   %[[CLONE:.*]] = bufferization.clone %[[ARG]]
-//  TEST-NEXT:   %[[COPY:.*]] = bufferization.clone %[[CLONE]]
+//  TEST-NEXT:   %[[COPY:.*]] = test.alloc_buffer
+//  TEST-NEXT:   test.copy(%[[CLONE]], %[[COPY]])
 //  TEST-NEXT:   return %[[COPY]]
 
 func.func @clone_in_input(%arg: memref<4xf32>) -> memref<4xf32> {
