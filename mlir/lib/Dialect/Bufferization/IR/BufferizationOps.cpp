@@ -779,10 +779,6 @@ std::optional<Operation *> CloneOp::buildDealloc(OpBuilder &builder,
       .getOperation();
 }
 
-std::optional<Value> CloneOp::buildClone(OpBuilder &builder, Value alloc) {
-  return CloneOp::create(builder, alloc.getLoc(), alloc).getResult();
-}
-
 //===----------------------------------------------------------------------===//
 // DeallocOp
 //===----------------------------------------------------------------------===//

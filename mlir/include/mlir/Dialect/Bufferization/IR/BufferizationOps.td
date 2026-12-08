@@ -160,7 +160,7 @@ def Bufferization_AllocTensorOp : Bufferization_Op<"alloc_tensor",
 
 def Bufferization_CloneOp : Bufferization_Op<"clone", [
     MemoryEffectsOpInterface,
-    DeclareOpInterfaceMethods<AllocationOpInterface, ["buildDealloc", "buildClone"]>
+    DeclareOpInterfaceMethods<AllocationOpInterface, ["buildDealloc"]>
   ]> {
   let builders = [
     OpBuilder<(ins "Value":$value), [{

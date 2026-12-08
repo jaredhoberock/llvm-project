@@ -391,11 +391,14 @@ The pass, the `-ownership-based-buffer-deallocation` pass and the
 operation implementing `AllocationOpInterface`, by default `memref.alloc`. A
 buffer that operation allocates is owned, a buffer any other operation
 allocates is not owned and thus not deallocated, and each deallocation is built
-by the named operation's `buildDealloc`.
+by the named operation's `buildDealloc`. The `-lower-deallocations` pass also
+transforms each `bufferization.clone` operation into the copy that the named
+operation's `buildClone` builds, so that the operation that frees a copy is the
+one that allocated it.
 
-The same lowering of the `bufferization.dealloc` operation is also part of the
-`-convert-bufferization-to-memref` conversion pass which also lowers all the
-other operations of the bufferization dialect.
+The same lowering of the `bufferization.dealloc` and `bufferization.clone`
+operations is also part of the `-convert-bufferization-to-memref` conversion
+pass which also lowers all the other operations of the bufferization dialect.
 
 We distinguish multiple cases in this lowering pass to provide an overall more
 efficient lowering. In the general case, a library function is created to avoid

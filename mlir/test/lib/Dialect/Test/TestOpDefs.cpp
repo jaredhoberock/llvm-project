@@ -63,6 +63,16 @@ std::optional<Operation *> TestAllocBufferOp::buildDealloc(OpBuilder &builder,
       .getOperation();
 }
 
+std::optional<Value> TestAllocBufferOp::buildClone(OpBuilder &builder,
+                                                   Value buffer) {
+  auto type = dyn_cast<MemRefType>(buffer.getType());
+  if (!type || !type.hasStaticShape())
+    return std::nullopt;
+  Value clone = TestAllocBufferOp::create(builder, buffer.getLoc(), type);
+  CopyOp::create(builder, buffer.getLoc(), buffer, clone);
+  return clone;
+}
+
 //===----------------------------------------------------------------------===//
 // TestBranchOp
 //===----------------------------------------------------------------------===//

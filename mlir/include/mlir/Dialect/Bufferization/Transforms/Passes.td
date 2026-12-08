@@ -292,18 +292,21 @@ def LowerDeallocationsPass : Pass<"bufferization-lower-deallocations"> {
     Each buffer is freed by the operation that the `buildDealloc` method of
     the allocation operation's `AllocationOpInterface` builds; the allocation
     operation is named by the `allocation-op` option and defaults to
-    `memref.alloc`, which builds `memref.dealloc`. The pass fails if that
-    operation is unknown, does not implement the interface, or builds no
-    deallocation. Next to deallocations, it may also emit operations from the
-    `arith`, `scf`, and `func` dialects to build conditional deallocations and
-    library functions to avoid code-size blow-up.
+    `memref.alloc`, which builds `memref.dealloc`. Each `bufferization.clone`
+    operation is lowered to the copy that the `buildClone` method of the same
+    interface builds; `memref.alloc` builds `memref.alloc` and `memref.copy`.
+    The pass fails if that operation is unknown, does not implement the
+    interface, or builds no deallocation or no copy. Next to deallocations, it
+    may also emit operations from the `arith`, `scf`, and `func` dialects to
+    build conditional deallocations and library functions to avoid code-size
+    blow-up.
   }];
 
   let options = [
     Option<"allocationOp", "allocation-op", "std::string",
            /*default=*/"\"memref.alloc\"",
-           "The allocation operation whose `AllocationOpInterface::buildDealloc` "
-           "builds each deallocation.">,
+           "The allocation operation whose `AllocationOpInterface` builds each "
+           "deallocation and each copy.">,
   ];
 
   let dependentDialects = ["arith::ArithDialect", "memref::MemRefDialect",

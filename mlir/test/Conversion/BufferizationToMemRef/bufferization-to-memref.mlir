@@ -69,6 +69,22 @@ func.func @conversion_with_layout_map(%arg0 : memref<?xf32, strided<[?], offset:
 
 // -----
 
+// A clone whose result type differs from the type of its input is the copy of
+// a cast of the input.
+
+// CHECK-LABEL: @conversion_clone_of_cast
+//  CHECK-SAME: (%[[ARG:.*]]: memref<?xf32>)
+//  CHECK-NEXT:   %[[CAST:.*]] = memref.cast %[[ARG]] : memref<?xf32> to memref<2xf32>
+//  CHECK-NEXT:   %[[ALLOC:.*]] = memref.alloc() : memref<2xf32>
+//  CHECK-NEXT:   memref.copy %[[CAST]], %[[ALLOC]]
+//  CHECK-NEXT:   return %[[ALLOC]]
+func.func @conversion_clone_of_cast(%arg0 : memref<?xf32>) -> memref<2xf32> {
+  %0 = bufferization.clone %arg0 : memref<?xf32> to memref<2xf32>
+  return %0 : memref<2xf32>
+}
+
+// -----
+
 // This bufferization.clone cannot be lowered because a buffer with this layout
 // map cannot be allocated (or casted to).
 

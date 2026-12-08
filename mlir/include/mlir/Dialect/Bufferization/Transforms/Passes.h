@@ -31,11 +31,13 @@ using DeallocHelperMap = llvm::DenseMap<Operation *, func::FuncOp>;
 #define GEN_PASS_DECL
 #include "mlir/Dialect/Bufferization/Transforms/Passes.h.inc"
 
-/// Adds the conversion pattern of the `bufferization.dealloc` operation to the
-/// given pattern set for use in other transformation passes. Each buffer is
-/// freed by the operation that the `buildDealloc` of the operation named
-/// `allocationOp` builds. The pattern fails with an error where that operation
-/// is unknown or does not implement `AllocationOpInterface`.
+/// Adds the conversion patterns of the `bufferization.dealloc` and
+/// `bufferization.clone` operations to the given pattern set for use in other
+/// transformation passes. Each buffer is freed by the operation that the
+/// `buildDealloc` of the operation named `allocationOp` builds, and each clone
+/// is the copy that its `buildClone` builds. The patterns fail where that
+/// operation is unknown or does not implement `AllocationOpInterface`, the
+/// pattern of `bufferization.dealloc` with an error.
 void populateBufferizationDeallocLoweringPattern(
     RewritePatternSet &patterns, const DeallocHelperMap &deallocHelperFuncMap,
     StringRef allocationOp);

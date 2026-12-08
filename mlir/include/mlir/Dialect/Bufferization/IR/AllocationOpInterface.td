@@ -42,11 +42,12 @@ def AllocationOpInterface : OpInterface<"AllocationOpInterface"> {
       /*defaultImplementation=*/[{ return std::nullopt; }]
     >,
     StaticInterfaceMethod<[{
-        Builds a clone operation using the provided builder and the current
-        allocation value (which refers to the current Op implementing this
-        interface). The allocation value is a result of the current operation
-        implementing this interface. If there is no compatible clone operation,
-        this method can return ::std::nullopt.
+        Builds a copy of the given buffer using the provided builder: a buffer
+        of the same type that the current Op implementing this interface
+        allocates, with the contents of the given buffer. The given buffer need
+        not be a result of an operation implementing this interface: it may be,
+        e.g., a function argument. If the copy cannot be built, this method can
+        return ::std::nullopt.
       }],
       "::std::optional<::mlir::Value>", "buildClone",
       (ins "::mlir::OpBuilder&":$builder, "::mlir::Value":$alloc), [{}],

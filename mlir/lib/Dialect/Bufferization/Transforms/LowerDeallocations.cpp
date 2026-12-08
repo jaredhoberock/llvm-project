@@ -6,8 +6,8 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file implements patterns to convert `bufferization.dealloc` operations
-// to the MemRef dialect.
+// This file implements patterns to convert `bufferization.dealloc` and
+// `bufferization.clone` operations to the MemRef dialect.
 //
 //===----------------------------------------------------------------------===//
 
@@ -414,6 +414,51 @@ private:
   std::string allocationOpName;
   bufferization::AllocationOpInterface::Concept *allocationOp = nullptr;
 };
+
+/// The CloneOpConversion transforms all bufferization clone operations into
+/// the copies that an allocation operation's
+/// `AllocationOpInterface::buildClone` builds. This conversion does not resolve
+/// memory leaks if it is used alone.
+class CloneOpConversion : public OpConversionPattern<bufferization::CloneOp> {
+public:
+  CloneOpConversion(MLIRContext *context, StringRef allocationOpName)
+      : OpConversionPattern<bufferization::CloneOp>(context) {
+    if (std::optional<RegisteredOperationName> name =
+            RegisteredOperationName::lookup(allocationOpName, context))
+      allocationOp = name->getInterface<bufferization::AllocationOpInterface>();
+  }
+
+  LogicalResult
+  matchAndRewrite(bufferization::CloneOp op, OpAdaptor adaptor,
+                  ConversionPatternRewriter &rewriter) const override {
+    if (!allocationOp)
+      return rewriter.notifyMatchFailure(
+          op, "expected an allocation operation with AllocationOpInterface");
+
+    // A clone whose result type differs from the type of its input is the
+    // clone of a cast of its input: the fold of `bufferization.clone` moves a
+    // `memref.cast` of the input into the clone.
+    Value input = adaptor.getInput();
+    if (input.getType() != op.getType()) {
+      if (!memref::CastOp::areCastCompatible({input.getType()}, {op.getType()}))
+        return rewriter.notifyMatchFailure(op, "expected a compatible type");
+      input =
+          memref::CastOp::create(rewriter, op.getLoc(), op.getType(), input);
+    }
+
+    std::optional<Value> clone = allocationOp->buildClone(rewriter, input);
+    if (!clone)
+      return rewriter.notifyMatchFailure(
+          op, "the allocation operation builds no clone");
+    rewriter.replaceOp(op, *clone);
+    return success();
+  }
+
+private:
+  /// The `AllocationOpInterface` of the allocation operation, null where the
+  /// name is unknown or the operation does not implement it.
+  bufferization::AllocationOpInterface::Concept *allocationOp = nullptr;
+};
 } // namespace
 
 namespace {
@@ -483,9 +528,9 @@ struct LowerDeallocationsPass
     ConversionTarget target(getContext());
     target.addLegalDialect<memref::MemRefDialect, arith::ArithDialect,
                            scf::SCFDialect, func::FuncDialect>();
-    target.addIllegalOp<bufferization::DeallocOp>();
-    // The allocation operation's `buildDealloc` may build an operation of any
-    // dialect.
+    target.addIllegalOp<bufferization::DeallocOp, bufferization::CloneOp>();
+    // The allocation operation's `buildDealloc` and `buildClone` may build
+    // operations of any dialect.
     target.markUnknownOpDynamicallyLegal([](Operation *) { return true; });
 
     if (failed(applyPartialConversion(getOperation(), target,
@@ -616,4 +661,5 @@ void mlir::bufferization::populateBufferizationDeallocLoweringPattern(
     StringRef allocationOp) {
   patterns.add<DeallocOpConversion>(patterns.getContext(), deallocHelperFuncMap,
                                     allocationOp);
+  patterns.add<CloneOpConversion>(patterns.getContext(), allocationOp);
 }
