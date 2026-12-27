@@ -19,6 +19,7 @@
 #include "mlir/IR/Dialect.h"
 #include "mlir/IR/Operation.h"
 #include "mlir/IR/PatternMatch.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SmallVectorExtras.h"
 
 using namespace mlir;
@@ -29,17 +30,20 @@ namespace mlir {
 namespace scf {
 namespace {
 
-/// Helper function for loop bufferization. Return "true" if the given value
-/// is guaranteed to not alias with an external tensor apart from values in
-/// `exceptions`. A value is external if it is defined outside of the given
-/// region or if it is an entry block argument of the region.
-static bool doesNotAliasExternalValue(Value value, Region *region,
-                                      ValueRange exceptions,
-                                      const OneShotAnalysisState &state) {
+/// Return whether this yield can reuse its buffer without aliasing another
+/// yielded tensor or a value outside the loop other than its own iter_arg.
+static bool canYieldWithoutCopy(Value value, BlockArgument iterArg,
+                                const llvm::SmallDenseSet<Value> &otherYields,
+                                const OneShotAnalysisState &state) {
+  Region *region = iterArg.getParentRegion();
   assert(region->hasOneBlock() && "expected region with single block");
+  bool hasAliasInfo = false;
   bool result = true;
   state.applyOnAliases(value, [&](Value alias) {
-    if (llvm::is_contained(exceptions, alias))
+    hasAliasInfo = true;
+    if (otherYields.contains(alias))
+      result = false;
+    if (alias == iterArg)
       return;
     Region *aliasRegion = alias.getParentRegion();
     if (isa<BlockArgument>(alias) && !region->isProperAncestor(aliasRegion))
@@ -47,7 +51,14 @@ static bool doesNotAliasExternalValue(Value value, Region *region,
     if (isa<OpResult>(alias) && !region->isAncestor(aliasRegion))
       result = false;
   });
-  return result;
+  if (hasAliasInfo)
+    return result;
+
+  // Conflict resolution may have replaced both a yield and the source of
+  // a view with the same new allocation. Without alias information, only
+  // keep a fresh allocation made in this iteration just for this yield.
+  return value.getParentRegion() == region && value.hasOneUse() &&
+         value.getDefiningOp<bufferization::AllocTensorOp>();
 }
 
 /// Bufferization of scf.condition.
@@ -647,37 +658,33 @@ struct ForOpInterface
     if (analysisState.getOptions().copyBeforeWrite)
       return success();
 
-    // According to the `getAliasing...` implementations, a bufferized OpResult
-    // may alias only with the corresponding bufferized init_arg (or with a
-    // newly allocated buffer) and not with other buffers defined outside of the
-    // loop. I.e., the i-th OpResult may alias with the i-th init_arg;
-    // but not with any other OpOperand.
+    // Analysis treats distinct iter_args and their results independently.
+    // Preserve that assumption across the backedge and at loop exit.
     auto forOp = cast<scf::ForOp>(op);
     auto yieldOp = cast<scf::YieldOp>(forOp.getBody()->getTerminator());
     OpBuilder::InsertionGuard g(rewriter);
     rewriter.setInsertionPoint(yieldOp);
 
-    // Indices of all iter_args that have tensor type. These are the ones that
-    // are bufferized.
-    DenseSet<int64_t> indices = getTensorIndices(forOp.getInitArgs());
-    // For every yielded value, does it alias with something defined outside of
-    // the loop?
+    // The IR interface takes AnalysisState since OneShotAnalysisState lives
+    // in the transforms library.
+    const auto &state =
+        static_cast<const OneShotAnalysisState &>(analysisState);
+    llvm::SmallDenseSet<Value> retainedYields;
     SmallVector<Value> yieldValues;
-    for (const auto it : llvm::enumerate(yieldOp.getResults())) {
-      // Note: `state` is guaranteed to be a `OneShotAnalysisState`, but this
-      // type cannot be used in the signature of `resolveConflicts` because the
-      // op interface is in the "IR" build unit and the `OneShotAnalysisState`
-      // is defined in the "Transforms" build unit.
-      if (!indices.contains(it.index()) ||
-          doesNotAliasExternalValue(
-              it.value(), &forOp.getRegion(),
-              /*exceptions=*/forOp.getRegionIterArg(it.index()),
-              static_cast<const OneShotAnalysisState &>(analysisState))) {
-        yieldValues.push_back(it.value());
+    for (auto [index, value] : llvm::enumerate(yieldOp.getResults())) {
+      if (!isa<TensorLikeType>(value.getType())) {
+        yieldValues.push_back(value);
+        continue;
+      }
+      // A copied operand no longer aliases any of the other yields.
+      if (canYieldWithoutCopy(value, forOp.getRegionIterArg(index),
+                              retainedYields, state)) {
+        retainedYields.insert(value);
+        yieldValues.push_back(value);
         continue;
       }
       FailureOr<Value> alloc = allocateTensorForShapedValue(
-          rewriter, yieldOp.getLoc(), it.value(), analysisState.getOptions(),
+          rewriter, yieldOp.getLoc(), value, analysisState.getOptions(),
           bufferizationState);
       if (failed(alloc))
         return failure();
